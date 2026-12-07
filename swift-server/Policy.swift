@@ -20,16 +20,32 @@ struct Policy {
     var confirm: [String] = []
     var confirmAll = false
     var allowSensitive: [String] = []
+    var redact: [String] = []
+    var redactKinds: [String] = []
+    var touchID = false
+    var recordAll = false
+    var recordStep = 1.5
+    var tileWindows = true
+    var confirmFields = "secret"
+    var confirmMoney = true
     var isEmpty: Bool { blocked.isEmpty && confirm.isEmpty && !confirmAll }
 }
 
 let defaultPolicyText = """
 {
-  "_help": "blocked: Claude cannot use these sites at all. confirm: Claude asks you before acting there. confirmAll: ask on every site. allowSensitive: sites where cookies/storage/file upload need no question (otherwise they are always asked). 'example.com' also matches subdomains. Changes apply immediately.",
+  "_help": "blocked: Claude cannot use these sites at all. confirm: Claude asks you before acting there. confirmAll: ask on every site. allowSensitive: sites where cookies/storage/file upload need no question (otherwise they are always asked). redact: sites where names, e-mails, phones, card numbers, IBANs and addresses are masked on this Mac before Claude sees the page text or screenshot ('*' = every site); redactKinds narrows that to some of: email, phone, card, iban, address, name. touchID: confirmations use Touch ID (or the Mac password) instead of the dialog, so nothing on the screen can approve them. recordAll: record every session Claude works (a replay video per task in ~/.claude-in-safari/recordings); recordStep: seconds each step is shown in it. confirmFields: before Claude types into a sensitive field it asks you (Touch ID with touchID on), once per site per task: 'secret' (passwords, cards, codes, ID numbers; the default), 'all' (also names, e-mail, phones, addresses, birth dates) or 'off'; on bank and payment pages every time. confirmMoney: a click on pay, buy, order, transfer or delete asks you every time (true by default). 'example.com' also matches subdomains. Changes apply immediately.",
   "blocked": [],
   "confirm": [],
   "confirmAll": false,
-  "allowSensitive": []
+  "allowSensitive": [],
+  "redact": [],
+  "redactKinds": [],
+  "touchID": false,
+  "recordAll": false,
+  "recordStep": 1.5,
+  "tileWindows": true,
+  "confirmFields": "secret",
+  "confirmMoney": true
 }
 
 """
@@ -50,7 +66,10 @@ func loadPolicy() -> (Policy, String?) {
         return (Policy(), "policy.json is not valid JSON (\(policyURL.path)): fix it or delete it. Until then every tool is refused.")
     }
     func list(_ k: String) -> [String] { (o[k] as? [Any] ?? []).compactMap { ($0 as? String)?.lowercased().trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
-    return (Policy(blocked: list("blocked"), confirm: list("confirm"), confirmAll: o["confirmAll"] as? Bool ?? false, allowSensitive: list("allowSensitive")), nil)
+    return (Policy(blocked: list("blocked"), confirm: list("confirm"), confirmAll: o["confirmAll"] as? Bool ?? false, allowSensitive: list("allowSensitive"), redact: list("redact"), redactKinds: list("redactKinds"), touchID: o["touchID"] as? Bool ?? false,
+                   recordAll: o["recordAll"] as? Bool ?? false, recordStep: o["recordStep"] as? Double ?? 1.5, tileWindows: o["tileWindows"] as? Bool ?? true,
+                   confirmFields: ["secret", "all", "off"].contains(o["confirmFields"] as? String ?? "") ? o["confirmFields"] as! String : "secret",
+                   confirmMoney: o["confirmMoney"] as? Bool ?? true), nil)
 }
 
 func hostOf(_ url: String?) -> String {
@@ -78,7 +97,7 @@ let SENSITIVE: Set<String> = ["safari_cookies", "safari_storage", "safari_upload
 var approvedHosts = Set<String>() // "allow this site until restart" answers; touched on Q only
 var approvedSensitive = Set<String>() // the same for SENSITIVE tools
 
-enum Verdict { case allow, deny(String) }
+enum Verdict { case allow, deny(String), done(String) } // done: answered without running the tool (the person did it)
 
 func describe(_ name: String, _ a: [String: Any]) -> String {
     func cut(_ s: String, _ n: Int) -> String { s.count > n ? String(s.prefix(n)) + "…" : s }
@@ -96,7 +115,7 @@ func describe(_ name: String, _ a: [String: Any]) -> String {
 }
 
 /// Asks in a macOS dialog; osascript runs off the server queue. Any failure or timeout means "deny".
-func askUser(host: String, action: String, _ k: @escaping (String) -> Void) {
+func askDialog(host: String, action: String, _ k: @escaping (String) -> Void) {
     // Test hook (tools/policy_test.py): CIS_CONFIRM_ANSWER=deny|once|site answers without a dialog.
     if let a = ProcessInfo.processInfo.environment["CIS_CONFIRM_ANSWER"], ["deny", "once", "site"].contains(a) { return Q.async { k(a) } }
     func clean(_ s: String) -> String { String(String.UnicodeScalarView(s.unicodeScalars.filter { $0.value >= 32 && $0 != "\"" && $0 != "\\" })) }
@@ -122,8 +141,111 @@ func askUser(host: String, action: String, _ k: @escaping (String) -> Void) {
     }
 }
 
-/// Decides before a tool call is forwarded. `call` is the bridge call from main.swift.
+/// Asks the person at the Mac. With "touchID": true the system Touch ID prompt (or the Mac password) replaces the dialog:
+/// one confirmation instead of two, and software that can click a dialog button cannot pass it.
+func askUser(host: String, action: String, _ k: @escaping (String) -> Void) {
+    guard loadPolicy().0.touchID else { return askDialog(host: host, action: action, k) }
+    let ru = (ProcessInfo.processInfo.environment["CIS_LANG"] ?? (Locale.preferredLanguages.first ?? "en")).lowercased().hasPrefix("ru")
+    let reason = ru ? "разрешить Claude на \(host): \(action)" : "allow Claude on \(host): \(action)"
+    // One fingerprint approves the site until the server restarts, like "This site until restart" in the dialog.
+    confirmOwner(reason) { ok in Q.async { k(ok ? "site" : "deny") } }
+}
+
+/// Decides before a tool call is forwarded: the site rules, then the question about sensitive fields and actions.
 func policyCheck(_ name: String, _ args: [String: Any], _ done: @escaping (Verdict) -> Void) {
+    sitePolicyCheck(name, args) { v in
+        guard case .allow = v else { return done(v) }
+        switch name {
+        case "safari_type", "safari_form_input": sensitiveCheck("field", args, done)
+        case "safari_click" where (args["action"] as? String ?? "left") != "hover": sensitiveCheck("click", args, done)
+        case "safari_key" where (args["key"] as? String ?? "").lowercased() == "enter": sensitiveCheck("key", args, done)
+        default: done(.allow)
+        }
+    }
+}
+
+var fieldApproved: [String: Double] = [:] // "host|kind" -> last use; an answer holds while the task goes on (touched on Q only)
+
+/// The server asks the person (Touch ID with "touchID" on, else the dialog) before:
+/// - typing into a password, card, one-time code or ID-number field ("confirmFields": "secret", the default; "all" adds name,
+///   e-mail, phone, address and birth-date fields): once per site and kind for the task, every time on a bank or payment page;
+/// - a click (or Enter) on a control that pays, orders, transfers money or deletes ("confirmMoney", on by default): every time.
+/// Whatever told the agent to do it (a person, a page, a shared recording), the person at this Mac decides. The typed value is
+/// never shown in the question.
+func sensitiveCheck(_ act: String, _ args: [String: Any], _ done: @escaping (Verdict) -> Void) {
+    let pol = loadPolicy().0
+    if act == "field" && pol.confirmFields == "off" { return done(.allow) }
+    if act != "field" && !pol.confirmMoney { return done(.allow) }
+    var p: [String: Any] = ["act": act]
+    for k in ["tabId", "ref", "frame", "x", "y"] { if let v = args[k] { p[k] = v } }
+    call("field_kind", p) { res in
+        guard case .success(let v) = res, let o = v as? [String: Any], let kind = o["kind"] as? String else { return done(.allow) } // an older extension
+        let risky = o["risky"] as? Bool ?? false
+        let need: Bool = {
+            switch kind {
+            case "secret": return act == "field"
+            case "personal": return act == "field" && pol.confirmFields == "all"
+            case "money", "delete": return act != "field"
+            case "login": return act == "key" && risky
+            default: return false
+            }
+        }()
+        guard need else { return done(.allow) }
+        let label = (o["name"] as? String) ?? ""
+        var tp: [String: Any] = [:]
+        if let t = args["tabId"] { tp["tabId"] = t }
+        call("tab_info", tp) { r in
+            let host: String = { if case .success(let tv) = r { return hostOf((tv as? [String: Any])?["url"] as? String) }; return "" }()
+            let key = host + "|" + kind, now = Date().timeIntervalSince1970
+            let reusable = (kind == "secret" || kind == "personal") && !risky // money, deletion and bank pages: every time
+            if reusable, let t = fieldApproved[key], now - t < TASK_QUIET { fieldApproved[key] = now; return done(.allow) }
+            let ru = (ProcessInfo.processInfo.environment["CIS_LANG"] ?? (Locale.preferredLanguages.first ?? "en")).lowercased().hasPrefix("ru")
+            let q = label.isEmpty ? "" : (ru ? " «\(label)»" : " “\(label)”")
+            let what: String
+            switch kind {
+            case "secret": what = ru ? "ввести текст в поле\(q) (пароль, карта, код или номер документа)" : "type into the field\(q) (a password, card, code or ID number)"
+            case "personal": what = ru ? "ввести текст в поле\(q) (личные данные)" : "type into the field\(q) (personal data)"
+            case "money": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): оплата, заказ или перевод денег" : "press\(q.isEmpty ? " a button" : q): a payment, order or money transfer"
+            case "delete": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): удаление" : "press\(q.isEmpty ? " a button" : q): a deletion"
+            default: what = ru ? "отправить форму входа" : "submit a sign-in form"
+            }
+            func askOwnerFor() {
+                // Only a person can answer: Touch ID, or the macOS password where there is no sensor. No clickable dialog, and no
+                // answer at all (locked screen, no session) means no.
+                let site = (host.isEmpty ? "(unknown site)" : host) + (risky ? (ru ? " (банк или платёжный сайт)" : " (bank or payment site)") : "")
+                confirmOwner(ru ? "разрешить Claude на \(site): \(what)" : "allow Claude on \(site): \(what)") { ok in Q.async {
+                    if ok {
+                        if reusable { fieldApproved[key] = Date().timeIntervalSince1970 }
+                        return done(.allow)
+                    }
+                    done(.deny("Not done: the person at this Mac did not approve this with Touch ID or the Mac password (\(kind == "secret" || kind == "personal" ? "typing into a sensitive field" : kind == "login" ? "a sign-in on a bank or payment site" : kind == "delete" ? "a deletion" : "a payment, order or money transfer")). Ask the user to do it themselves."))
+                } }
+            }
+            // A password, card or code field: the person may fill it themselves (Safari's suggested password, their own, a saved
+            // one), so Claude never has the value; or let Claude type it, with Touch ID. Asked on the page, real clicks only.
+            if kind == "secret" && act == "field" && ProcessInfo.processInfo.environment["CIS_NO_FILL_QUESTION"] == nil {
+                var fp: [String: Any] = ["name": label]
+                for k in ["tabId", "ref", "frame"] { if let v = args[k] { fp[k] = v } }
+                return call("ask_fill", fp, timeout: 260) { fr in
+                    let ans = { () -> String in if case .success(let fv) = fr { return ((fv as? [String: Any])?["answer"] as? String) ?? "" }; return "" }()
+                    switch ans {
+                    case "filled": // the person typed it: that approves nothing for Claude
+                        return done(.done("The person filled the field\(label.isEmpty ? "" : " “\(label)”") themselves (for example with Safari's suggested password); its value is not shared with you. Nothing was typed. Continue with the next step."))
+                    case "cancel": return done(.deny("Not done: the person declined to have this field filled. Ask the user what to do."))
+                    case "timeout": return done(.deny("Not done: nobody answered the question on the page about the field\(label.isEmpty ? "" : " “\(label)”") within the time limit. Ask the user to fill it themselves."))
+                    case "claude": break // Touch ID below
+                    default: break // an older extension, or the page could not ask: Touch ID below
+                    }
+                    askOwnerFor()
+                }
+            }
+            askOwnerFor()
+        }
+    }
+}
+
+/// The site rules. `call` is the bridge call from main.swift.
+func sitePolicyCheck(_ name: String, _ args: [String: Any], _ done: @escaping (Verdict) -> Void) {
     let (pol, err) = loadPolicy()
     if let e = err { return done(.deny(e)) }
     if name == "safari_tabs" || (pol.isEmpty && !SENSITIVE.contains(name)) { return done(.allow) }

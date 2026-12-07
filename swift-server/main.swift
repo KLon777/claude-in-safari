@@ -6,7 +6,7 @@ import Network
 import CryptoKit
 import Security
 
-let SERVER_VERSION = "1.1.1"
+let SERVER_VERSION = "1.2.0"
 let port = UInt16(ProcessInfo.processInfo.environment["SAFARI_CLAUDE_PORT"] ?? "") ?? 18765
 let NOT_CONNECTED = "Safari extension is not connected. Open Safari and enable 'Claude for Safari' (Safari > Settings > Extensions)."
 let Q = DispatchQueue(label: "claude-safari-server")
@@ -39,9 +39,23 @@ if CommandLine.arguments.contains("--policy") {
     ensurePolicyFile()
     let (pol, err) = loadPolicy()
     print("policy file: " + policyURL.path)
-    if let e = err { print("PROBLEM: " + e) } else { print("blocked: \(pol.blocked)\nconfirm: \(pol.confirm)\nconfirmAll: \(pol.confirmAll)\nallowSensitive: \(pol.allowSensitive)") }
+    if let e = err { print("PROBLEM: " + e) } else { print("blocked: \(pol.blocked)\nconfirm: \(pol.confirm)\nconfirmAll: \(pol.confirmAll)\nallowSensitive: \(pol.allowSensitive)\nredact: \(pol.redact)\nredactKinds: \(pol.redactKinds.isEmpty ? ALL_KINDS : pol.redactKinds)") }
     exit(err == nil ? 0 : 1)
 }
+
+if CommandLine.arguments.contains("--share") { shareCLI() }
+if CommandLine.arguments.contains("--ax-check") { axCheckCLI() }
+if CommandLine.arguments.contains("--check-update") { checkUpdateCLI() }
+if CommandLine.arguments.contains("--redact") { redactCLI() }
+if CommandLine.arguments.contains("--safe-label") { safeLabelCLI() }
+// Test hook: --tile-rects W H [claudeWidth] prints the Safari and Claude rects for a W x H screen area.
+if let i = CommandLine.arguments.firstIndex(of: "--tile-rects"), CommandLine.arguments.count > i + 2,
+   let w = Double(CommandLine.arguments[i + 1]), let h = Double(CommandLine.arguments[i + 2]) {
+    let c = CommandLine.arguments.count > i + 3 ? Double(CommandLine.arguments[i + 3]) : nil
+    let (a, b) = tileRects(CGRect(x: 0, y: 25, width: w, height: h), claudeWidth: c)
+    print(Int(a.minX), Int(a.width), Int(b.minX), Int(b.width)); exit(0)
+}
+if ["--pause", "--resume", "--status"].contains(where: CommandLine.arguments.contains) { pauseCLI() }
 
 // Access control: a browser always sends Origin, so only the extension's own origin is accepted from one; other local clients
 // (MCP instances) must present the secret from ~/.claude-in-safari/token.
@@ -100,6 +114,7 @@ func peerClosed(_ p: Peer) {
     p.closed = true
     exts.removeAll { $0 === p }
     if ext === p { ext = exts.last }
+    Q.async { writeStatus(force: true) }
 }
 
 func reject(_ p: Peer, _ why: String) {
@@ -159,9 +174,17 @@ func onMessage(_ p: Peer, _ m: [String: Any]) {
         if !p.viaExt { return p.close() }
         if !exts.contains(where: { $0 === p }) { exts.append(p) }
         ext = p
+        p.sendJSON(["recState": isRecording()])
+        writeStatus(force: true)
         return log("Safari extension connected (\(exts.count) page(s))")
     }
     if m["ping"] != nil { return p.sendJSON(["ping": 1]) }
+    if m["rec"] != nil { guard p.viaExt else { return }; return recordFrame(m) } // session recording frames (Recorder.swift)
+    if m["ui"] != nil { // toolbar popup, relayed by the extension only
+        guard p.viaExt else { return }
+        let id = m["id"] ?? NSNull()
+        return uiRequest(m) { r in Q.async { if !p.closed { p.sendJSON(["uiReply": id, "result": r]) } } }
+    }
     if m["method"] != nil && !p.viaExt { // request relayed from a client instance
         let cid = m["id"] ?? NSNull()
         waitUntil(extUp, ms: 6000) { up in
@@ -194,7 +217,7 @@ func startHub() {
     do { l = try NWListener(using: params) } catch { log("cannot listen: \(error)"); return joinHub() }
     l.stateUpdateHandler = { s in
         switch s {
-        case .ready: mode = "hub"; log("hub listening on 127.0.0.1:\(port)")
+        case .ready: mode = "hub"; log("hub listening on 127.0.0.1:\(port)"); writeStatus(force: true)
         case .failed(let e): log("listener failed: \(e)"); l.cancel(); joinHub()
         case .waiting(let e): log("listener waiting: \(e)")
         default: break
@@ -266,6 +289,7 @@ func textResult(_ v: Any?, error: Bool = false) -> [String: Any] {
     else if let t = v as? String { s = t }
     else { s = String(decoding: jsonData(v!, pretty: true), as: UTF8.self) }
     var r: [String: Any] = ["content": [["type": "text", "text": s]]]
+    if let n = updateNotice { updateNotice = nil; r["content"] = [["type": "text", "text": s], ["type": "text", "text": n]] }
     if error { r["isError"] = true }
     return r
 }
@@ -281,30 +305,77 @@ func handle(_ line: String) {
     case "tools/call":
         let name = params["name"] as? String ?? ""
         guard let m = methodFor[name] else { return reply(id, result: textResult("Unknown tool: " + name, error: true)) }
+        let jargs = params["arguments"] as? [String: Any] ?? [:]
+        // Every answer to a tool call also goes into the action journal (Journal.swift).
+        let t0 = Date()
+        // The call's token goes to the extension with the call and comes back with its recording frame, so the journal entry
+        // points to exactly its own step (times alone mix up calls a few milliseconds apart).
+        let tok = String(UUID().uuidString.prefix(8))
+        func fin(_ r: [String: Any]) { reply(id, result: r); journalTool(name, jargs, r, ms: Int(Date().timeIntervalSince(t0) * 1000), step: tok) }
+        if Date().timeIntervalSince1970 - (lastCallAt ?? 0) > 60 { tileWindowsIfWanted() } // a new piece of work
+        lastCallAt = Date().timeIntervalSince1970
+        // Paused: the pill shows it on the page the person sees, and the call waits up to 30 s for them to resume.
+        if isStopped() {
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: pausedURL.path) // still this task
+            return fin(textResult(STOPPED_MESSAGE, error: true))
+        }
+        if isPaused() { return waitResume { ok in ok ? proceed() : fin(textResult(isStopped() ? STOPPED_MESSAGE : PAUSED_MESSAGE, error: true)) } }
+        proceed()
+        func proceed() {
+        writeStatus()
+        if (name == "safari_close_tab" || name == "safari_activate_tab"), (params["arguments"] as? [String: Any])?["tabId"] == nil {
+            return fin(textResult("tabId is required: take it from safari_tabs.", error: true))
+        }
+        if name == "safari_guide" { return fin(guideTool(params["arguments"] as? [String: Any] ?? [:])) } // local files only, no page
         policyCheck(name, params["arguments"] as? [String: Any] ?? [:]) { verdict in
-            if case .deny(let why) = verdict { return reply(id, result: textResult(why, error: true)) }
+            if case .deny(let why) = verdict { return fin(textResult(why, error: true)) }
+            if case .done(let what) = verdict { return fin(textResult(what)) }
             let args = params["arguments"] as? [String: Any] ?? [:]
-            if m == "save_pdf" { return savePDF(args) { reply(id, result: $0) } }
+            if m == "save_pdf" { return savePDF(args) { fin($0) } }
             prepareArgs(m, args) { prepared in
-              guard case .success(let a) = prepared else { if case .failure(let e) = prepared { reply(id, result: textResult(e.message, error: true)) }; return }
+              guard case .success(var a) = prepared else { if case .failure(let e) = prepared { fin(textResult(e.message, error: true)) }; return }
+              a["__step"] = tok
               call(m, a, timeout: m == "fullshot" ? 120 : 45) { res in
                 switch res {
-                case .failure(let e): reply(id, result: textResult((e as? MsgError)?.message ?? "\(e)", error: true))
+                case .failure(let e): fin(textResult((e as? MsgError)?.message ?? "\(e)", error: true))
                 case .success(let raw):
-                    let v = policyFilter(name, raw)
+                  func answer(_ v: Any?) {
                     if (m == "screenshot" || m == "fullshot" || m == "screenshot_element"), let d = (v as? [String: Any])?["dataUrl"] as? String,
                        let r = d.range(of: ";base64,"), d.hasPrefix("data:") {
-                        reply(id, result: ["content": [["type": "image", "data": String(d[r.upperBound...]), "mimeType": String(d[d.index(d.startIndex, offsetBy: 5)..<r.lowerBound])]]])
-                    } else { reply(id, result: textResult(v is NSNull ? "null" : v)) }
+                        fin(["content": [["type": "image", "data": String(d[r.upperBound...]), "mimeType": String(d[d.index(d.startIndex, offsetBy: 5)..<r.lowerBound])]]])
+                    } else { fin(textResult(v is NSNull ? "null" : v)) }
+                  }
+                  redactionKinds(name, args) { kinds in
+                    let v = policyFilter(name, raw)
+                    guard let ks = kinds else { return answer(v) }
+                    guard var o = v as? [String: Any], let d = o["dataUrl"] as? String else { return answer(redactValue(v, kinds: ks)) }
+                    // Vision is slow on big pictures: run it off the server queue.
+                    DispatchQueue.global().async {
+                        let r = redactImage(d, kinds: ks)
+                        Q.async {
+                            if r == "" { return fin(textResult("The screenshot was withheld: the privacy filter (redact in policy.json) could not check it.", error: true)) }
+                            if let r = r { o["dataUrl"] = r }
+                            answer(o)
+                        }
+                    }
+                  }
                 }
               }
             }
+        }
         }
     default: reply(id, error: (-32601, "Method not found: " + method))
     }
 }
 
 startHub()
+scheduleUpdateCheck()
+Q.async { journalPrune(); recPrune() }
+// Session recording: close a session after 5 quiet minutes, keep the extension's switch in step.
+let recTimer = DispatchSource.makeTimerSource(queue: Q)
+recTimer.schedule(deadline: .now() + 5, repeating: 5)
+recTimer.setEventHandler { recTick(); pauseTick(); windowsTick() }
+recTimer.resume()
 Thread {
     while let line = readLine(strippingNewline: true) { Q.async { handle(line) } }
     exit(0)

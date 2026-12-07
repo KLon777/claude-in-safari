@@ -39,10 +39,33 @@ class ViewController: NSViewController, WKNavigationDelegate, WKScriptMessageHan
                 }
             }
         }
+        checkForUpdate(webView)
+    }
+
+    // Asks GitHub for the latest release and shows a download button when it is newer than this app.
+    func checkForUpdate(_ webView: WKWebView) {
+        let mine = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/KLon777/claude-in-safari/releases/latest")!, timeoutInterval: 10)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            guard let d = data, let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+                  let tag = o["tag_name"] as? String, let url = o["html_url"] as? String, url.hasPrefix("https://github.com/") else { return }
+            let latest = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            guard latest.compare(mine, options: .numeric) == .orderedDescending,
+                  let args = try? JSONSerialization.data(withJSONObject: [latest, mine, url]) else { return }
+            DispatchQueue.main.async {
+                webView.evaluateJavaScript("showUpdate(...\(String(decoding: args, as: UTF8.self)))")
+            }
+        }.resume()
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if (message.body as! String != "open-preferences") {
+        let body = message.body as? String ?? ""
+        if body.hasPrefix("open-update:"), let url = URL(string: String(body.dropFirst("open-update:".count))), url.host == "github.com" {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        if body != "open-preferences" {
             return;
         }
 

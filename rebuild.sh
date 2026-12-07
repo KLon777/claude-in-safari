@@ -20,5 +20,11 @@ rm -rf "$DEST"
 cp -R "$BUILT" "$DEST"
 "$LSR" -u "$BUILT" 2>/dev/null || true
 rm -rf "$BUILT"
+# Another registered copy of the same extension (an older /Applications install) can make Safari drop this one from
+# Settings > Extensions: unregister it (the files stay) and register only ~/Applications.
+OLD="/Applications/Claude in Safari.app"
+[ -d "$OLD" ] && { pluginkit -r "$OLD/Contents/PlugIns/Claude for Safari Extension.appex" 2>/dev/null || true; "$LSR" -u "$OLD" 2>/dev/null || true; }
+"$LSR" -f -R "$DEST"
+pluginkit -a "$DEST/Contents/PlugIns/Claude for Safari Extension.appex"
 open "$DEST"
 echo "Installed: $DEST. If Safari still shows the old build, restart Safari."

@@ -143,13 +143,13 @@ const run = (method) => async (args) => {
   catch (e) { return { isError: true, ...text(e.message) }; }
 };
 
-const server = new McpServer({ name: "Claude in Safari", version: "1.1.1" });
+const server = new McpServer({ name: "Claude in Safari", version: "1.2.0" });
 const frame = z.number().optional().describe("Frame id from safari_frames; omit for the top page (child frames are separate documents, so refs and queries apply to one frame at a time)");
 const tabId = z.number().optional().describe("Tab id from safari_tabs; defaults to the active tab");
 
 server.tool("safari_tabs", "List all open Safari tabs (id, title, url).", {}, run("tabs"));
 server.tool("safari_frames", "List the iframes of a tab that have a content script (frameId, url), including cross-origin ones. Pass a frameId as frame to read_page/click/type/get_text/eval_page etc. to work inside that frame.", { tabId }, run("frames"));
-server.tool("safari_new_tab", "Open a new Safari tab, optionally at a URL.", { url: z.string().optional() }, run("new_tab"));
+server.tool("safari_new_tab", "Open a new Safari tab, optionally at a URL. If a tab with that site is already open, the person may choose to use it instead: the result then has reused: true and that tab's id (use it as tabId).", { url: z.string().optional() }, run("new_tab"));
 server.tool("safari_close_tab", "Close a Safari tab.", { tabId: z.number() }, run("close_tab"));
 server.tool("safari_activate_tab", "Bring a tab to the front.", { tabId: z.number() }, run("activate"));
 server.tool(
@@ -208,6 +208,7 @@ server.tool("safari_screenshot_element", "Screenshot of one element by ref (scro
     return { isError: true, ...text(e.message) };
   }
 });
+server.tool("safari_guide", "Steps of a recorded session as a numbered instruction (\"On <site>, do these steps: 1. … 2. …\"), to repeat what was done before. host: the newest recording of that site; path: any recording (.mp4) made by Claude in Safari, e.g. one someone shared: the steps are stored inside the video. Typed text is never stored: inputs appear as {input N}. Available in the Swift server only.", { host: z.string().optional(), path: z.string().optional() }, async () => ({ isError: true, ...text("safari_guide is available in the Swift server only") }));
 server.tool("safari_save_pdf", "Save the whole page as a PDF file (image-based pages: looks like the page, text is not selectable). path defaults to ~/Downloads/<title>.pdf; existing files are never overwritten. Available in the Swift server only.", { path: z.string().optional(), maxHeight: z.number().optional(), tabId }, async () => ({ isError: true, ...text("safari_save_pdf is available in the Swift server only") }));
 
 await server.connect(new StdioServerTransport());

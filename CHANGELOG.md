@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+You stay in control, your data stays yours, and every session can be recorded.
+
+- **Touch ID for dangerous actions.** Before Claude types into a password, card or code field, or presses a button that pays, orders, transfers money or deletes, the Mac asks for Touch ID (or your Mac password). No answer means no, whoever asked: a chat, a web page or a recording. Settings: `confirmFields`, `confirmMoney` in `policy.json`.
+- **Your password stays yours.** On a password field the page asks "I'll type my own" (default; Safari's suggested strong password works too) or "Let Claude type it (Touch ID)". If you type it, Claude never sees the value.
+- **Personal data hidden.** On the sites you choose, names, e-mails, phones, cards, IBANs and addresses are masked in text and painted over on screenshots on your Mac, before Claude sees them. Password values never leave the page.
+- **Pill on the page.** A 5-second countdown before Claude starts, its current action, Pause and Stop. "Turn off" in the toolbar popup stops Claude in Safari for every task until you turn it back on.
+- **Toolbar popup.** Connection state, the rule for this site, switches for Touch ID, masking, recording and window layout, the action log, recordings and diagnostics.
+- **Session recording.** One MP4 per task with a caption for every step; personal input is painted over and shown as `{input N}`. The video carries its steps for another agent: `safari_guide` reads them, and the agent is told to show them to you and ask before doing anything sensitive.
+- **Windows side by side.** Safari takes ~70% of the screen and Claude the rest during a task; windows go back afterwards.
+- **Action log and update check.** `~/.claude-in-safari/journal.jsonl` (no typed text) and a once-a-day check for a new release.
+
 ## 1.1.1
 
 - `safari_upload_file` finds the real file input behind a button, label, menu item or drop zone (label/for, aria-controls, the element's own subtree, the nearest container, the page's only file input) and says how it found it; it falls back to dropping the file on the element only when no input exists.

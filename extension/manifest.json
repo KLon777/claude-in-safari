@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Claude in Safari",
   "description": "Lets Claude drive Safari tabs through a local MCP server.",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "background": {
     "scripts": [
       "background.js"
@@ -59,5 +59,13 @@
   },
   "web_accessible_resources": [
     "page-hook.js"
-  ]
+  ],
+  "browser_action": {
+    "default_popup": "popup.html",
+    "default_title": "Claude in Safari",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png"
+    }
+  }
 }

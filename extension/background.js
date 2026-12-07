@@ -3,6 +3,18 @@
 const api = typeof browser !== "undefined" ? browser : chrome;
 const PORT = 18765;
 let ws;
+// Toolbar popup -> server (status, pause, per-site rule). Answers come back as {uiReply:id}.
+const uiPending = new Map();
+let uiSeq = 0;
+function ui(msg) {
+  return new Promise((resolve) => {
+    if (!ws || ws.readyState !== 1) return resolve({ offline: true });
+    const id = ++uiSeq;
+    uiPending.set(id, resolve);
+    ws.send(JSON.stringify(Object.assign({ id }, msg)));
+    setTimeout(() => { if (uiPending.delete(id)) resolve({ offline: true }); }, 60000);
+  });
+}
 
 function connect() {
   try {
@@ -15,6 +27,12 @@ function connect() {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
     if (m.ping) return;
+    if (m.recState !== undefined) { // session recording switch (server); the pill's red dot follows it
+      recording = !!m.recState;
+      if (markTab) api.tabs.sendMessage(markTab, { method: "agent_mark", params: { refresh: true } }, { frameId: 0 }).catch(() => {});
+      return;
+    }
+    if (m.uiReply !== undefined) { const r = uiPending.get(m.uiReply); if (r) { uiPending.delete(m.uiReply); r(m.result); } return; }
     let out;
     try {
       out = { id: m.id, result: await handle(m.method, m.params || {}) };
@@ -54,6 +72,22 @@ function waitComplete(tabId, timeout = 30000) {
 // Child frames report themselves (content.js frame_hello); safari_frames lists them, requests with params.frame go to that frame only.
 const frames = new Map();
 api.runtime.onMessage.addListener((m, sender) => {
+  if (m && m.ui && !sender.tab) return ui(m); // from the popup (extension page), never from a web page
+  // From the in-page pill (content.js, top frame only). Claude's safari_eval also runs in the content-script world and could
+  // send this, so it is flagged strict: the server then asks for Touch ID before loosening anything, whatever the policy says.
+  if (m && m.ui && m.pill && sender.tab && sender.frameId === 0) {
+    let host = "";
+    try { host = new URL(sender.tab.url).hostname.toLowerCase(); } catch {}
+    return ui({ ui: String(m.ui), rule: m.rule, key: m.key, on: m.on, site: m.site, limit: m.limit, file: m.file, scope: m.scope, host, strict: true });
+  }
+  if (m && m.cmd === "field" && sender.tab && sender.frameId === 0) { // the field Claude types into: secret or not, its name
+    fieldInfo.set(sender.tab.id, { secret: !!m.secret, name: String(m.name || "").slice(0, 60), t: Date.now() });
+    return;
+  }
+  if (m && m.cmd === "step" && sender.tab && sender.frameId === 0) { // what a click hit, for the recording's caption and ring
+    stepInfo.set(sender.tab.id, { label: String(m.label || "").slice(0, 60), pt: Array.isArray(m.pt) ? m.pt.slice(0, 2).map(Number) : null, t: Date.now() });
+    return;
+  }
   if (m && m.cmd === "frame_hello" && sender.tab) {
     if (!frames.has(sender.tab.id)) frames.set(sender.tab.id, new Map());
     frames.get(sender.tab.id).set(sender.frameId, m.url);
@@ -80,7 +114,25 @@ async function toContent(tabId, msg) {
   if (frameId !== undefined) msg = { ...msg, params: { ...msg.params, __frame: true } };
   const send = () => api.tabs.sendMessage(tabId, msg, opts);
   let r;
-  try { r = await send(); } catch { r = undefined; }
+  // A click, key or field change that makes the page go to another address: the old page may never answer (Safari drops the
+  // reply as it unloads), which used to end in "Timed out: click" after 45 s. The navigation itself is the answer then.
+  if (["click", "key", "type", "form_input"].includes(msg.method) && frameId === undefined) {
+    let stop = () => {};
+    const nav = new Promise((res) => {
+      const l = (id, info) => { if (id === tabId && (info.status === "loading" || info.url)) { stop(); setTimeout(() => res({ __nav: true }), 1500); } };
+      const quiet = setTimeout(() => { stop(); res({ __nav: true, quiet: true }); }, 15000); // a page busy unloading (an earlier click's navigation)
+      stop = () => { api.tabs.onUpdated.removeListener(l); clearTimeout(quiet); };
+      api.tabs.onUpdated.addListener(l);
+    });
+    try { r = await Promise.race([send(), nav]); } catch { r = undefined; } finally { stop(); }
+    if (r && r.__nav) {
+      const t = await api.tabs.get(tabId).catch(() => null);
+      if (r.quiet) return msg.method + " sent, but the page did not answer in 15 s (it may be changing): now at " + (t && t.url ? t.url : "?") + ". Read it again before the next step.";
+      return msg.method + " done; the page is loading " + (t && t.url ? t.url : "a new address") + " (read it again before the next step)";
+    }
+  } else {
+    try { r = await send(); } catch { r = undefined; }
+  }
   let lastErr = "";
   for (let i = 0; r === undefined && i < 8; i++) {
     // Content script missing (tab opened before the extension, or the page is still loading/reloading): inject and retry for a few seconds.
@@ -102,7 +154,9 @@ async function handleInner(method, p) {
     case "tab_info":
       return brief(await resolveTab(p));
     case "new_tab": {
-      const t = await api.tabs.create({ url: p.url || "about:blank", active: true });
+      const v = shownTab ? await api.tabs.get(shownTab.id).catch(() => null) : null; // the window where the countdown was
+      const t = await api.tabs.create({ url: p.url || "about:blank", active: true, ...(v ? { windowId: v.windowId } : {}) });
+      try { await api.windows.update(t.windowId, { focused: true }); } catch {}
       if (p.url) await waitComplete(t.id);
       return brief(await api.tabs.get(t.id));
     }
@@ -134,7 +188,8 @@ async function handleInner(method, p) {
     case "eval": {
       const t = await resolveTab(p);
       const r = await api.tabs.executeScript(t.id, { code: p.code });
-      return { value: r && r[0] };
+      // Passes through the page's content script, which hides password field values (see scrubPasswords).
+      return toContent(t.id, { method: "scrub", params: { value: { value: r && r[0] } } });
     }
     case "screenshot": {
       const t = await resolveTab(p);
@@ -149,6 +204,7 @@ async function handleInner(method, p) {
     case "key":
     case "scroll":
     case "form_input":
+    case "field_kind":
     case "wait":
     case "console":
     case "eval_page":
@@ -161,6 +217,14 @@ async function handleInner(method, p) {
     case "network": {
       const t = await resolveTab(p);
       return toContent(t.id, { method, params: p });
+    }
+    case "ask_fill": { // a password/card/code field: ask on that page whether the person fills it or Claude types it (Touch ID)
+      const t = await resolveTab(p);
+      if (!t.active) await api.tabs.update(t.id, { active: true });
+      const r = await Promise.race([
+        api.tabs.sendMessage(t.id, { method: "agent_mark", params: { on: true, choice: { fill: { name: String(p.name || ""), ref: p.ref || ""} } } }, { frameId: 0 }).catch(() => "gone"),
+        sleep(250000).then(() => "timeout")]);
+      return { answer: typeof r === "string" ? r : "" };
     }
     case "cookies": {
       const t = await resolveTab(p);
@@ -287,17 +351,213 @@ async function handleInner(method, p) {
 
 // Indicator: mark the tab Claude is working on (content.js draws a frame + label), but hide it while pixels are captured.
 const NO_MARK = new Set(["tabs", "tab_info", "frames", "new_tab", "close_tab", "activate", "agent_mark"]);
+const IDLE_MS = 60000;
 const CAPTURES = new Set(["screenshot", "fullshot", "ocr", "screenshot_element"]);
+// Countdown: Claude's first action after a quiet minute (on any tab) waits 5 s, shown on the tab the person is looking at
+// (the active tab), so it cannot run out unseen on a background tab. Enter starts now, Space holds it, Esc cancels and pauses.
+const GATED_META = new Set(["new_tab", "close_tab", "activate"]); // act without a page to mark, still behind the countdown
+let lastAny = 0, countdown = null, countdownOwed = false, endTimer = null;
+// Every action: the piece of work goes on. A quiet minute after the last one it has ended: the pill goes away (whatever the mouse
+// is doing) instead of saying "Claude is working" on a page nobody touches any more.
+function touch() {
+  lastAny = Date.now();
+  clearTimeout(endTimer);
+  endTimer = setTimeout(() => { typedTexts = []; if (markTab) api.tabs.sendMessage(markTab, { method: "agent_mark", params: { end: true } }, { frameId: 0 }).catch(() => {}); }, IDLE_MS + 500);
+}
+// A page whose content script is gone (after the extension reloads, or a page that has none) may never answer: ask first, briefly.
+// Only a page on screen answers "pong" (content.js), so the countdown is never shown where nobody can see it.
+// The answer ranks the page: 2 = it has the keyboard focus (Safari in front, this window), 1 = visible, 0 = hidden or no answer.
+const reachable = (id) => Promise.race([api.tabs.sendMessage(id, { method: "ping" }, { frameId: 0 }).then((r) => r === "focus" ? 2 : r === "pong" ? 1 : 0, () => 0), sleep(800).then(() => 0)]);
+// The page the person sees: the active tab of a window that is on screen (only a visible page answers the ping), or null.
+// A window behind another one still counts as "visible" to its page, so the page with the keyboard focus wins, then the active
+// tab of the window Safari last had in front. The countdown and the questions after it use the same tab (shownTab).
+let shownTab = null;
+async function visibleTab() {
+  if (shownTab && Date.now() - shownTab.at < 15000) { const t = await api.tabs.get(shownTab.id).catch(() => null); if (t && t.active) return t; }
+  try {
+    let front = null;
+    try { front = (await api.windows.getLastFocused()).id; } catch {}
+    const tabs = await api.tabs.query({ active: true });
+    const rank = await Promise.all(tabs.map((t) => reachable(t.id)));
+    let best = null, score = 0;
+    tabs.forEach((t, i) => { const s = rank[i] ? rank[i] * 2 + (t.windowId === front ? 1 : 0) : 0; if (s > score) { score = s; best = t; } });
+    if (best) shownTab = { id: best.id, at: Date.now() };
+    return best;
+  } catch { return null; }
+}
+// safari_new_tab for a site that already has a tab: the person chooses on the pill (Enter: use it, N: a new one, Esc: neither).
+// No question when there is no such tab or nowhere to show it: a new tab, as before.
+let lastAnswer = null;
+async function askReuse(url) {
+  lastAnswer = null;
+  let host = "";
+  try { host = new URL(url).hostname; } catch { return null; }
+  const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
+  const open = (await api.tabs.query({})).filter((t) => t.url && hostOf(t.url) === host);
+  if (!open.length) return null;
+  const v = await visibleTab();
+  if (!v) return null;
+  const old = open.find((t) => t.id === v.id) || open.find((t) => t.windowId === v.windowId) || open[0];
+  const r = await Promise.race([api.tabs.sendMessage(v.id, { method: "agent_mark", params: { on: true, choice: { host } } }, { frameId: 0 }).catch(() => "gone"), sleep(35000).then(() => "timeout")]);
+  // How the question ended goes into the result, so a surprise ("I pressed Enter and got a new tab") can be traced.
+  lastAnswer = { new: "new tab (the person chose it)", timeout: "new tab (no answer in 30 s)", gone: "new tab (the page with the question reloaded or closed)" }[r] || null;
+  if (r === "cancel") throw new Error("The user declined: no tab was opened (Esc on the question whether to use the open " + host + " tab). Ask the user what to do.");
+  if (r !== "use") return null;
+  shownTab = null;
+  await api.tabs.update(old.id, { active: true });
+  try { await api.windows.update(old.windowId, { focused: true }); } catch {}
+  if (old.url !== url) { await api.tabs.update(old.id, { url }); await waitComplete(old.id); }
+  return { ...brief(await api.tabs.get(old.id)), reused: true, note: "The user chose the tab that was already open: tab " + old.id + ". Use this tabId; no new tab was opened." };
+}
+// target: the tab the call works on. At the start of a piece of work it is brought to the front (its window too), so the
+// person sees the work, and the countdown is shown there. Calls without a tab (new_tab…) show it on the page in front.
+async function gate(target) {
+  if (Date.now() - lastAny > IDLE_MS || countdownOwed) {
+    if (!countdown) {
+      countdown = (async () => {
+        if (target) {
+          try { await api.tabs.update(target.id, { active: true }); await api.windows.update(target.windowId, { focused: true }); } catch {}
+          await sleep(150);
+          if (await reachable(target.id)) shownTab = { id: target.id, at: Date.now() };
+        }
+        // The tab the person sees: the active tab of a window that is actually on screen. With several windows, "current
+        // window" can be one behind the others, where a hidden page's timers are throttled and the countdown runs out unseen
+        // (it took 35 s once). So every window's active tab is asked, and only a visible page answers.
+        const a = await visibleTab();
+        // Nowhere to show it: go now, and show the countdown before the next action instead (once a page with the pill is in front).
+        if (!a) { countdownOwed = true; return "go"; }
+        countdownOwed = false;
+        const r = await Promise.race([
+          api.tabs.sendMessage(a.id, { method: "agent_mark", params: { on: true, countdown: 5 } }, { frameId: 0 }).catch(() => "go"),
+          sleep(40000).then(() => "go"),
+        ]);
+        return r === "cancel" || r === "hold" ? r : "go";
+      })().finally(() => { countdown = null; });
+    }
+    const verdict = await countdown;
+    if (verdict === "cancel")
+      throw new Error("Stopped by the user (Esc) before Claude started. Claude in Safari is now paused; nothing was done.");
+    if (verdict === "hold")
+      throw new Error("Stopped by the user: the person held the countdown and did not start it. Nothing was done; ask the user before trying again.");
+  }
+  touch();
+}
+// Session recording: one snapshot of the tab Claude works on right after each action (Claude's own screenshots are reused),
+// sent to the server, which turns the steps into a replay video with captions. Nothing is captured between steps, and the
+// snapshot is taken after the tool's answer has gone back, so recording adds no waiting. Only when that tab is in front:
+// captureVisibleTab shows whatever is in front, and that must not be another page.
+let recording = false;
+const REC_ACTS = new Set(["navigate", "new_tab", "click", "type", "key", "scroll", "form_input", "history", "drag", "upload_file",
+  "dialog", "eval", "eval_page", "activate", "resize", "screenshot"]);
+const stepInfo = new Map(); // tabId -> {label, pt, t}: what content.js says a click hit (sent before a navigation can wipe the page)
+function recLabel(method, p, tabId) {
+  if (method === "click") {
+    const s = stepInfo.get(tabId); stepInfo.delete(tabId);
+    return s && Date.now() - s.t < 5000 ? { label: s.label || "", pt: s.pt || null } : { label: "", pt: null };
+  }
+  if (method === "navigate" || method === "new_tab") {
+    try { const u = new URL(p.url); return { label: (u.hostname + (u.pathname === "/" ? "" : u.pathname)).slice(0, 60) }; } catch { return { label: "" }; }
+  }
+  if (method === "type" || method === "form_input") {
+    // The text goes to the server for the step ("Type «iPad Pro 11»"), which keeps it only if its personal-data filter finds
+    // nothing in it; a secret field's (password, card, code) text never leaves the extension.
+    const f = fieldInfo.get(tabId); fieldInfo.delete(tabId);
+    const v = method === "type" ? String(p.text || "") : p.value == null || typeof p.value === "object" ? "" : String(p.value);
+    const secret = !f || Date.now() - f.t > 5000 || f.secret;
+    if (!secret) rememberTyped(v);
+    return { label: String(v.length), text: secret ? null : v, field: f ? f.name : "" };
+  }
+  if (method === "key") return { label: [...(p.modifiers || []), p.key || ""].join("+") };
+  if (method === "history") return { label: p.direction || "" };
+  return { label: "" };
+}
+// Snapshots go one at a time, a little apart: quick calls in a row (click, type, Enter) used to ask for captures at the same
+// moment and lose some, and a step's frame must come in order for the journal to point at it.
+let recChain = Promise.resolve(), recLast = 0;
+// What Claude typed in this task, kept here only (never sent anywhere) so frames can be painted where it shows. Cleared at the end.
+let typedTexts = []; // strings; "" stands for a secret field's text, which is never kept
+const fieldInfo = new Map();
+function rememberTyped(v) { // not a secret field's text: that one is never kept
+  if (v && String(v).trim().length >= 2) typedTexts = [...typedTexts.filter((x) => x !== v), String(v)].slice(-20);
+}
+function recFrame(method, p, tabId, shot, delay = 0) {
+  // The step's time is when the call answered (its journal entry has that time), not when the snapshot was taken.
+  const at = (Date.now() - delay) / 1000 + 0.01;
+  if (!recording || !tabId || !ws || ws.readyState !== 1) return;
+  const l = recLabel(method, p, tabId); // now: click details are taken once
+  recChain = recChain.then(async () => {
+    const gap = 400 - (Date.now() - recLast);
+    if (gap > 0) await sleep(gap);
+    for (let i = 0; i < 2; i++) { // the page may change under the capture (Enter loads results): then once more
+      try {
+        const t = await api.tabs.get(tabId);
+        if (!t || !t.active || !t.url) return;
+        // Where each typed text shows now; the server paints over those its filter flags (and secret fields always).
+        const texts = [...typedTexts, ""];
+        const sets = await Promise.race([api.tabs.sendMessage(tabId, { method: "typed_rects", params: { texts } }, { frameId: 0 }).catch(() => null), sleep(800).then(() => null)]);
+        const hide = Array.isArray(sets) ? sets.map((rects, i) => ({ text: texts[i], rects })).filter((x) => x.rects && x.rects.length) : null;
+        const data = (i === 0 && shot) || await api.tabs.captureVisibleTab(t.windowId, { format: "jpeg", quality: 70 });
+        recLast = Date.now();
+        const now = await api.tabs.get(tabId).catch(() => null); // still the same page in front?
+        if (!now || !now.active) return;
+        if (now.url !== t.url) { await sleep(300); continue; }
+        ws.send(JSON.stringify({ rec: "frame", t: at, url: t.url, title: t.title || "", data, tool: method, label: l.label, pt: l.pt || null, hide: hide || [], hideUnknown: !!typedTexts.length && !hide, text: l.text == null ? null : l.text, field: l.field || "", step: p && p.__step || "" }));
+        return;
+      } catch (e) { return; }
+    }
+  });
+}
+// A page Claude's tab loads mid-work gets the pill at once, without waiting for the next action (no gap, no fade).
+let markTab = null;
+api.tabs.onUpdated.addListener((id, info) => {
+  if (id !== markTab || info.status !== "complete" || Date.now() - lastAny > IDLE_MS) return;
+  api.tabs.sendMessage(id, { method: "agent_mark", params: { on: true, instant: true } }).catch(() => {});
+});
 async function handle(method, p) {
+  // A call found the pause (server): show the paused pill where the person looks, so they see why nothing happens.
+  // The person stopped the task, or its pause ran out (server): the pill says so for a moment, then goes.
+  if (method === "task_ended") {
+    clearTimeout(endTimer); typedTexts = [];
+    const v = markTab != null ? { id: markTab } : await visibleTab();
+    if (v) api.tabs.sendMessage(v.id, { method: "agent_mark", params: { end: true, note: p && p.why === "expired" ? "expired" : "stopped" } }, { frameId: 0 }).catch(() => {});
+    return true;
+  }
+  if (method === "show_paused") {
+    const v = await visibleTab();
+    if (v) api.tabs.sendMessage(v.id, { method: "agent_mark", params: { on: true } }).catch(() => {});
+    return true;
+  }
+  if (GATED_META.has(method)) {
+    await gate();
+    let r;
+    try {
+      r = (method === "new_tab" && p.url && await askReuse(p.url)) || await handleInner(method, p);
+      if (method === "new_tab" && lastAnswer && r && !r.reused) r = { ...r, question: lastAnswer };
+      return r;
+    } finally {
+      touch();
+      const id = method === "new_tab" ? r && r.id : method === "activate" ? p.tabId : null;
+      if (recording && id) setTimeout(() => recFrame(method, p, id, null, 400), 400);
+    }
+  }
   if (NO_MARK.has(method)) return handleInner(method, p);
   let t = null;
   try { t = await resolveTab(p); } catch {}
-  const mark = (on) => (t ? api.tabs.sendMessage(t.id, { method: "agent_mark", params: { on } }).catch(() => {}) : Promise.resolve());
+  await gate(t);
+  const mark = (on) => (t ? api.tabs.sendMessage(t.id, { method: "agent_mark", params: { on, what: method } }).catch(() => {}) : Promise.resolve());
+  if (t) markTab = t.id;
   const capture = CAPTURES.has(method);
   if (capture) { await mark(false); await sleep(60); } else mark(true);
+  let r;
   try {
-    return await handleInner(method, p);
+    r = await handleInner(method, p);
+    return r;
   } finally {
     if (capture) mark(true);
+    touch();
+    if (recording && t && REC_ACTS.has(method)) { // the page after the action, once the answer is on its way
+      const shot = method === "screenshot" && r && r.dataUrl;
+      setTimeout(() => recFrame(method, p, t.id, shot, shot ? 0 : 250), shot ? 0 : 250);
+    }
   }
 }

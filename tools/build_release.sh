@@ -17,12 +17,13 @@ APP="build-release/Build/Products/Release/Claude for Safari.app"
 cp -R "$APP" "$COMMON/Claude in Safari.app"
 
 # MCP server: one universal Swift binary, no Node.js needed
-for a in arm64 x86_64; do swiftc -O -swift-version 5 -target "$a-apple-macos12.0" -o "build-release/server-$a" swift-server/main.swift swift-server/Tools.swift swift-server/Policy.swift swift-server/Extras.swift; done
+for a in arm64 x86_64; do swiftc -O -swift-version 5 -target "$a-apple-macos12.0" -o "build-release/server-$a" swift-server/main.swift swift-server/Tools.swift swift-server/Policy.swift swift-server/Extras.swift swift-server/Update.swift swift-server/Privacy.swift swift-server/Owner.swift swift-server/Status.swift swift-server/Ui.swift swift-server/Journal.swift swift-server/Recorder.swift swift-server/Share.swift swift-server/Windows.swift; done
 lipo -create build-release/server-arm64 build-release/server-x86_64 -output "$COMMON/Claude Safari Server/claude-safari-server"
 codesign --force -s - "$COMMON/Claude Safari Server/claude-safari-server"
 
 python3 tools/gen_wizard.py >/dev/null
-DMGBUILD="$(command -v dmgbuild || echo "$HOME/Library/Python/$(python3 -c 'import sys;print("%d.%d"%sys.version_info[:2])')/bin/dmgbuild")"
+DMGBUILD="$(command -v dmgbuild || ls -t "$HOME"/Library/Python/*/bin/dmgbuild 2>/dev/null | head -1)"
+[ -x "$DMGBUILD" ] || { echo "dmgbuild not found: python3 -m pip install --user dmgbuild" >&2; exit 1; }
 
 for L in "${LANGS[@]}"; do
   STAGE="dist/stage-$L"; RES="dist/dmg-res-$L"

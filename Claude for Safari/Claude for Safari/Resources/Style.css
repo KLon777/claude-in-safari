@@ -43,3 +43,11 @@ body.state-off :is(.state-on, .state-unknown) {
 button {
     font-size: 1em;
 }
+
+body:not(.has-update) .update {
+    display: none;
+}
+
+.update p {
+    margin: 0 0 8px;
+}

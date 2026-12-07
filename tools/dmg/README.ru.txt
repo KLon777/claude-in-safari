@@ -10,4 +10,4 @@ Claude in Safari (неофициальный) - https://github.com/KLon777/claud
    "/Users/Shared/Claude Safari Server/claude-safari-server" --install
 4. Перезапустите Claude Desktop.
 
-Полная инструкция со скриншотами: README.md в репозитории.
+Полная инструкция со скриншотами: README.ru.md в репозитории.

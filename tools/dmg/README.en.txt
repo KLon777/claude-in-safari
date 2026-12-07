@@ -10,4 +10,4 @@ Claude in Safari (unofficial) - https://github.com/KLon777/claude-in-safari
    "/Users/Shared/Claude Safari Server/claude-safari-server" --install
 4. Restart Claude Desktop.
 
-Full guide with screenshots: README.en.md in the repository.
+Full guide with screenshots: README.md in the repository.

@@ -107,11 +107,22 @@
     throw new Error("Provide ref or x,y");
   }
 
+  // A name for the recording's caption that never carries what was typed: no field values.
+  function stepName(el) {
+    const f = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable;
+    const lab = f && el.labels && el.labels[0] ? el.labels[0].innerText : "";
+    const s = el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title") || (f ? el.getAttribute("placeholder") || lab : el.innerText || el.textContent) || "";
+    return s.replace(/\s+/g, " ").trim().slice(0, 60);
+  }
   function click(p) {
     const el = target(p);
     const at = !p.ref && typeof p.x === "number"; // clicking a point: keep it, do not scroll
     if (!at) el.scrollIntoView({ block: "center", inline: "center" });
     const r = el.getBoundingClientRect();
+    if (window === window.top) { // for the recording: what was hit and where (sent now: the click may load another page)
+      const cx = at ? p.x : r.left + r.width / 2, cy = at ? p.y : r.top + r.height / 2;
+      try { Promise.resolve(api.runtime.sendMessage({ cmd: "step", label: stepName(el), pt: [cx / innerWidth, cy / innerHeight] })).catch(() => {}); } catch (e) {}
+    }
     const o = { bubbles: true, cancelable: true, view: el.ownerDocument.defaultView || window, clientX: at ? p.x : r.left + r.width / 2, clientY: at ? p.y : r.top + r.height / 2, button: 0 };
     const fire = (types, extra) => types.forEach((t) => el.dispatchEvent(new MouseEvent(t, { ...o, ...extra })));
     const what = roleOf(el) + " " + JSON.stringify(nameOf(el));
@@ -145,6 +156,7 @@
     if (p.clear) {
       if ("value" in el) { el.select && el.select(); } else { el.ownerDocument.execCommand("selectAll"); }
     }
+    fieldNote(el);
     if (!el.ownerDocument.execCommand("insertText", false, p.text) && "value" in el) {
       const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       const set = Object.getOwnPropertyDescriptor(proto, "value").set;
@@ -168,6 +180,7 @@
 
   function formInput(p) {
     const el = target(p);
+    fieldNote(el);
     const v = p.value;
     if (el.tagName === "SELECT") {
       const i = [...el.options].findIndex((o) => o.value === String(v) || o.text.trim() === String(v));
@@ -499,36 +512,478 @@
     return { x: r.left, y: r.top, w: r.width, h: r.height, vw: window.innerWidth, vh: window.innerHeight };
   }
 
-  // ---- indicator: while Claude works on this tab, a coloured frame and a small label show it ----
+  // ---- indicator: while Claude works on this tab, a soft glowing frame and a small frosted pill show it ----
   // The overlay lives in a closed shadow root on <html>, ignores the mouse, and is hidden while screenshots/OCR are taken.
   let markHost = null, markTimer = 0;
+  const MARK_CSS =
+    ":host{all:initial}" +
+    ".w{position:fixed;inset:0;opacity:0;transition:opacity .35s ease}.w.on{opacity:1}" +
+    // frame: a band of frosted glass around the page, like macOS materials: it blurs and saturates what is under it.
+    // Its inner edge is rounded like a window corner: the mask is the whole viewport minus a rounded rectangle built from
+    // two crossing bars and four corner discs (--p: band width, --r: corner radius).
+    ".f{--p:9px;--r:26px;position:fixed;inset:0;-webkit-backdrop-filter:blur(16px) saturate(190%) brightness(1.06);backdrop-filter:blur(16px) saturate(190%) brightness(1.06);" +
+    "background:linear-gradient(135deg,rgba(255,255,255,.42),rgba(255,255,255,.12) 40%,rgba(255,236,222,.20));" +
+    "--d:radial-gradient(circle closest-side,#000 calc(100% - .5px),transparent);" +
+    "mask:linear-gradient(#000 0 0),linear-gradient(#000 0 0),linear-gradient(#000 0 0),var(--d),var(--d),var(--d),var(--d);" +
+    "mask-size:100% 100%,calc(100% - 2*var(--p)) calc(100% - 2*var(--p) - 2*var(--r)),calc(100% - 2*var(--p) - 2*var(--r)) calc(100% - 2*var(--p)),calc(2*var(--r)) calc(2*var(--r)),calc(2*var(--r)) calc(2*var(--r)),calc(2*var(--r)) calc(2*var(--r)),calc(2*var(--r)) calc(2*var(--r));" +
+    "mask-position:0 0,var(--p) calc(var(--p) + var(--r)),calc(var(--p) + var(--r)) var(--p),var(--p) var(--p),calc(100% - var(--p)) var(--p),var(--p) calc(100% - var(--p)),calc(100% - var(--p)) calc(100% - var(--p));" +
+    "mask-repeat:no-repeat;mask-composite:exclude,add,add,add,add,add}" +
+    // inner edge: hairline highlight, soft shadow onto the page and a warm glow that breathes slowly
+    ".h{position:fixed;inset:9px;border-radius:26px;box-shadow:0 0 0 1px rgba(255,255,255,.7),0 1px 14px rgba(40,20,10,.20),inset 0 0 18px rgba(232,135,95,.22);animation:glow 2.8s ease-in-out infinite}" +
+    // pill: the same glass at the bottom centre, with three pulsing dots
+    ".p{position:fixed;left:50%;bottom:28px;transform:translate(-50%,8px);display:flex;align-items:center;gap:10px;padding:11px 18px 11px 15px;border-radius:999px;" +
+    "font:500 14px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;letter-spacing:.01em;color:#2b1d16;" +
+    "background:linear-gradient(135deg,rgba(255,255,255,.62),rgba(255,248,242,.38));-webkit-backdrop-filter:blur(18px) saturate(190%);backdrop-filter:blur(18px) saturate(190%);" +
+    "box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 0 0 1px rgba(255,255,255,.35),0 8px 28px rgba(40,20,10,.20),0 1px 3px rgba(40,20,10,.12);" +
+    "transition:transform .4s cubic-bezier(.2,.8,.2,1)}" +
+    ".w.on .p{transform:translate(-50%,0)}" +
+    ".d{display:flex;gap:3px}.d i{width:6px;height:6px;border-radius:50%;background:#e8875f;animation:dot 1.2s ease-in-out infinite}" +
+    ".d i:nth-child(2){animation-delay:.15s;background:#ec9a5c}.d i:nth-child(3){animation-delay:.3s;background:#f2b35a}" +
+    "@media(prefers-color-scheme:dark){" +
+    ".f{background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.04) 40%,rgba(255,200,170,.07));-webkit-backdrop-filter:blur(14px) saturate(170%) brightness(.9);backdrop-filter:blur(14px) saturate(170%) brightness(.9)}" +
+    ".h{box-shadow:0 0 0 1px rgba(255,255,255,.22),0 1px 14px rgba(0,0,0,.45),inset 0 0 18px rgba(232,135,95,.24)}" +
+    ".p{color:#f6ece6;background:linear-gradient(135deg,rgba(70,58,52,.62),rgba(40,32,28,.48));box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px rgba(255,255,255,.10),0 8px 28px rgba(0,0,0,.45)}}" +
+    "@keyframes glow{50%{box-shadow:0 0 0 1px rgba(255,255,255,.7),0 1px 14px rgba(40,20,10,.20),inset 0 0 26px rgba(242,160,90,.34)}}" +
+    "@keyframes dot{0%,80%,100%{transform:scale(.6);opacity:.5}40%{transform:scale(1);opacity:1}}" +
+    "@media(prefers-reduced-motion:reduce){.h,.d i{animation:none}}";
+  // The pill is also a control: a pause button, a ▾ menu with the site rule, Touch ID and masking, and keys
+  // (before Claude starts after a quiet spell: a 5 s countdown, Enter starts now, Space holds it, Esc cancels; while it works: Space pauses,
+  // Esc is the emergency stop). Only real input from the person counts (event.isTrusted): Claude's own clicks and keys are
+  // synthetic, and the background forwards the pill's requests flagged "strict", so loosening anything from here always asks for Touch ID.
+  // Action journal rows (the same in content.js and popup.js): a label per tool, a safe detail, the outcome.
+  function actLabels(ru) {
+    return ru
+      ? { navigate: "Переход", new_tab: "Новая вкладка", close_tab: "Закрыл вкладку", activate_tab: "Переключил вкладку", tabs: "Список вкладок",
+          click: "Клик", type: "Ввод текста", key: "Клавиша", form_input: "Поле формы", scroll: "Прокрутка", drag: "Перетаскивание",
+          read_page: "Прочитал страницу", snapshot: "Прочитал страницу", get_text: "Прочитал текст", reader: "Прочитал статью", wait: "Ожидание",
+          screenshot: "Скриншот", fullpage_screenshot: "Скриншот страницы", screenshot_element: "Скриншот элемента", ocr: "Распознал текст",
+          eval: "Выполнил код", eval_page: "Выполнил код", cookies: "Cookies", storage: "Хранилище", upload_file: "Загрузил файл",
+          history: "Назад/вперёд", console: "Консоль", network: "Сеть", dialog: "Диалоги", guide: "Инструкция", save_pdf: "Сохранил PDF", resize: "Размер окна",
+          frames: "Фреймы", screen_point: "Координаты", pause: "Вы: пауза", resume: "Вы: возобновить",
+          "rule allow": "Вы: сайт разрешён", "rule ask": "Вы: спрашивать", "rule block": "Вы: сайт запрещён",
+          "touchID on": "Вы: Touch ID вкл", "touchID off": "Вы: Touch ID выкл", "redact on": "Вы: скрытие вкл", "redact off": "Вы: скрытие выкл", "record on": "Вы: запись сессии вкл", "record off": "Вы: запись сессии выкл", "recordAll on": "Вы: запись всех сессий вкл", "recordAll off": "Вы: запись всех сессий выкл",
+          ok: "", denied: "отказано", paused: "на паузе", cancelled: "отменено", error: "ошибка", user: "", chars: " симв." }
+      : { navigate: "Navigate", new_tab: "New tab", close_tab: "Closed tab", activate_tab: "Switched tab", tabs: "Listed tabs",
+          click: "Click", type: "Typed", key: "Key", form_input: "Form field", scroll: "Scroll", drag: "Drag",
+          read_page: "Read page", snapshot: "Read page", get_text: "Read text", reader: "Read article", wait: "Wait",
+          screenshot: "Screenshot", fullpage_screenshot: "Full-page screenshot", screenshot_element: "Element screenshot", ocr: "OCR",
+          eval: "Ran code", eval_page: "Ran code", cookies: "Cookies", storage: "Storage", upload_file: "Uploaded file",
+          history: "Back/forward", console: "Console", network: "Network", dialog: "Dialogs", guide: "Guide", save_pdf: "Saved PDF", resize: "Window size",
+          frames: "Frames", screen_point: "Screen point", pause: "You: pause", resume: "You: resume",
+          "rule allow": "You: site allowed", "rule ask": "You: ask", "rule block": "You: site blocked",
+          "touchID on": "You: Touch ID on", "touchID off": "You: Touch ID off", "redact on": "You: masking on", "redact off": "You: masking off", "record on": "You: session recording on", "record off": "You: session recording off", "recordAll on": "You: record every session on", "recordAll off": "You: record every session off",
+          ok: "", denied: "refused", paused: "paused", cancelled: "cancelled", error: "error", user: "", chars: " chars" };
+  }
+  function journalRow(e, ru, withHost, onOpen) {
+    const L = actLabels(ru);
+    const row = document.createElement("div"); row.className = "jr " + (e.outcome || "");
+    const tm = document.createElement("span"); tm.className = "jt";
+    const d = new Date((e.t || 0) * 1000);
+    tm.textContent = (Date.now() - d > 86400000 ? d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " : "") +
+      d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const what = document.createElement("span"); what.className = "jw";
+    const detail = String(e.detail || "").replace(/(\d+) chars/, (m, n) => n + L.chars);
+    what.textContent = (L[e.tool] || e.tool) + (detail ? " · " + detail : "") + (withHost && e.host ? " — " + e.host : "");
+    if (e.why) what.title = e.why;
+    row.append(tm, what);
+    if (L[e.outcome]) { const o = document.createElement("span"); o.className = "jo"; o.textContent = L[e.outcome]; row.append(o); }
+  if (e.rec && onOpen) { // this moment is in a session recording: open the video (the time says where to look)
+    const v = document.createElement("span"); v.className = "jv"; const at = Math.max(0, Math.round(e.at || 0));
+    v.textContent = "▶ " + Math.floor(at / 60) + ":" + String(at % 60).padStart(2, "0");
+    v.title = e.rec; v.onclick = (ev) => { if (ev.isTrusted) onOpen(e.rec); };
+    row.append(v);
+  }
+    return row;
+  }
+  const PILL_CSS =
+    ".p{pointer-events:auto}" +
+    ".p b{font-weight:500;font-variant-numeric:tabular-nums}" +
+    ".p button{all:unset;cursor:pointer;font:500 12px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:5px 9px;border-radius:999px;background:rgba(0,0,0,.07);color:inherit}" +
+    ".p button:hover{background:rgba(0,0,0,.13)}" +
+    // pill buttons: tinted glass to match the pill (the popup uses solid fills): orange pause, green resume, blue start
+    ".p button.pb{--c:232,120,0;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:118px;height:26px;padding:0 13px;box-sizing:border-box;font-weight:600;" +
+    "color:rgb(var(--c));background:rgba(var(--c),.14);box-shadow:inset 0 0 0 1px rgba(var(--c),.30);transition:background .15s,transform .1s}" +
+    ".p button.pb:hover{background:rgba(var(--c),.22)}.p button.pb:active{transform:scale(.97)}.p button.pb.res{--c:36,160,70}.p button.pb.go{--c:10,110,230}.p button.pb.stop{--c:229,53,43;min-width:0}" +
+    "@media(prefers-color-scheme:dark){.p button.pb{--c:255,170,60}.p button.pb.res{--c:80,220,120}.p button.pb.go{--c:100,170,255}}" +
+    ".ic{width:10px;height:10px;flex:none;background:currentColor}.ic.pa{background:linear-gradient(90deg,currentColor 0 34%,transparent 34% 66%,currentColor 66%)}.ic.pl{clip-path:polygon(8% 0,100% 50%,8% 100%)}" +
+    // ▾ menu: a macOS menu: rows with a check column, a label and a grey shortcut on the right, accent highlight on hover
+    ".m{position:absolute;bottom:calc(100% + 10px);right:0;width:272px;padding:5px;border-radius:12px;display:none;box-sizing:border-box;" +
+    "background:rgba(246,243,240,.80);-webkit-backdrop-filter:blur(30px) saturate(190%);backdrop-filter:blur(30px) saturate(190%);" +
+    "box-shadow:inset 0 0 0 .5px rgba(255,255,255,.6),0 0 0 .5px rgba(0,0,0,.12),0 12px 36px rgba(0,0,0,.22);font:13px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#1d1d1f;text-align:left}" +
+    ".m.open{display:block}" +
+    ".mi{display:flex;align-items:center;height:24px;padding:0 9px 0 4px;border-radius:6px;cursor:default;white-space:nowrap}" +
+    ".mi .ck{width:20px;height:14px;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px}.mi .ck svg,.mi .sc svg{display:block}.mi .sc svg{width:11px;height:11px}.mi .lb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.mi .sc{flex:none;margin-left:12px;opacity:.45;display:flex;align-items:center}" +
+    ".mi.rec .ck{color:#e5352b}.mi.rec:hover .ck{color:#fff}" +
+    ".rd{display:none;width:8px;height:8px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 3px rgba(255,59,48,.18);flex:none;animation:rdp 1.6s ease-in-out infinite}.rd.on{display:block}" +
+    "@keyframes rdp{50%{opacity:.45}}" +
+    ".mi:hover{background:#0a84ff;color:#fff}.mi:hover .sc{opacity:.8}.mi.red{color:#e5352b}.mi.red:hover{color:#fff;background:#e5352b}" +
+    ".ms{height:1px;margin:5px 10px;background:rgba(0,0,0,.1)}.mh{padding:6px 10px 4px 22px;font-size:11px;font-weight:600;opacity:.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+    ".jl{max-height:220px;overflow:auto;padding:0 8px 4px 10px}.jl p{margin:6px 0;opacity:.6;font-size:12px}" +
+    ".jr{display:flex;gap:8px;padding:3px 0;font-size:12px;line-height:1.35;border-bottom:1px solid rgba(142,142,147,.16)}.jt{opacity:.6;flex:none;font-variant-numeric:tabular-nums}.jw{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.jo{flex:none;font-size:11px;font-weight:600}.jr.denied .jo,.jr.error .jo{color:#ff453a}.jr.paused .jo,.jr.cancelled .jo{color:#ff9f0a}.jr.user .jw{color:#0a84ff}.jv{flex:none;font-size:11px;color:#0a84ff;cursor:pointer;font-variant-numeric:tabular-nums}" +
+    "@media(prefers-color-scheme:dark){.p button{background:rgba(255,255,255,.12)}.p button:hover{background:rgba(255,255,255,.2)}" +
+    ".m{background:rgba(40,40,42,.78);color:#f5f5f7;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.5),0 12px 36px rgba(0,0,0,.5)}.ms{background:rgba(255,255,255,.12)}.mi.red{color:#ff6961}}";
+  const RU = (navigator.language || "").toLowerCase().startsWith("ru");
+  const PT = RU
+    ? { work: "Claude работает в этой вкладке", paused: "Пауза — Claude ждёт", end: "Остановить", stopped: "Задача остановлена", expired: "Пауза истекла — задача остановлена", start: (n) => "Claude начнёт через ", sec: " с",
+        now: "Начать", pause: "Пауза", resume: "Возобновить", allow: "Разрешён", ask: "Спрашивать", block: "Запрещён",
+        tid: "Touch ID для подтверждений", red: "Скрытие личных данных", jn: "Журнал действий", back: "Журнал действий", site: "Этот сайт", stop: "Экстренная остановка", space: "Пробел", rec: "Записать эту сессию", recStop: "Остановить запись", recOn: "идёт запись", empty: "Здесь Claude ещё ничего не делал", held: "Отсчёт на паузе", open: (h) => "Уже открыта вкладка " + h, use: "Использовать её", fresh: "Открыть новую", winBack: "Вернуть окна", keysCh: "Enter — использовать открытую · N — открыть новую · Esc — отмена", fillQ: (n) => "Claude хочет ввести пароль или код" + (n ? " в поле «" + n + "»" : ""), fillSelf: "Введу свой", fillClaude: "Пусть введёт Claude (Touch ID)", fillNow: (n) => "Введите свой пароль или код" + (n ? " в поле «" + n + "»" : "") + " (или возьмите надёжный пароль, который предложит Safari) и нажмите «Готово»", fillDone: "Готово", fillEmpty: "Поле пока пустое", keys: "Enter — начать сразу · Пробел — пауза · Esc — экстренная остановка" }
+    : { work: "Claude is working in this tab", paused: "Paused — Claude is waiting", end: "Stop", stopped: "Task stopped", expired: "Pause ran out — task stopped", start: (n) => "Claude starts in ", sec: " s",
+        now: "Start now", pause: "Pause", resume: "Resume", allow: "Allowed", ask: "Ask", block: "Blocked",
+        tid: "Touch ID confirmations", red: "Personal data masking", jn: "Action log", back: "Action log", site: "This site", stop: "Emergency stop", space: "Space", rec: "Record this session", recStop: "Stop recording", recOn: "recording", empty: "Claude has done nothing here yet", held: "Countdown on hold", open: (h) => "A tab with " + h + " is already open", use: "Use it", fresh: "Open new", winBack: "Restore windows", keysCh: "Enter — use the open tab · N — open a new one · Esc — cancel", fillQ: (n) => "Claude wants to type a password or code" + (n ? " into “" + n + "”" : ""), fillSelf: "I'll type my own", fillClaude: "Let Claude type it (Touch ID)", fillNow: (n) => "Type your own password or code" + (n ? " into “" + n + "”" : "") + " (or take the strong password Safari suggests), then press Done", fillDone: "Done", fillEmpty: "The field is still empty", keys: "Enter — start now · Space — pause · Esc — emergency stop" };
+  let ui = null, cd = null, ch = null, cdEnded = 0, hover = false, st = null, lastWhat = "", ended = null;
+  const pillShown = () => markHost && markHost.style.display !== "none" && markHost.style.visibility !== "hidden";
+  const editable = () => {
+    const a = document.activeElement;
+    return a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  };
+  async function pillSend(m) {
+    try { st = await api.runtime.sendMessage(Object.assign({ pill: true, ui: "status" }, m)); } catch (e) { st = null; }
+    drawPill();
+  }
+  function pbSet(kind, text, cls) {
+    ui.pb.innerHTML = ""; const i = icon(kind === "pl" ? "play" : "pause"); i.setAttribute("width", 11); i.setAttribute("height", 11);
+    ui.pb.append(i, text); ui.pb.className = cls;
+  }
+  function drawPill() {
+    if (!ui) return;
+    const off = !st || st.offline;
+    ui.nb.style.display = ch ? "" : "none"; ui.t.title = "";
+    if (ch && ch.fill) {
+      if (ch.self) { ui.t.textContent = ch.empty ? PT.fillEmpty : PT.fillNow(ch.fill.name); pbSet("pl", PT.fillDone, "pb go"); ui.nb.style.display = "none"; }
+      else { ui.t.textContent = PT.fillQ(ch.fill.name); pbSet("pl", PT.fillSelf, "pb go"); ui.nb.textContent = PT.fillClaude; }
+    } else if (ch) {
+      ui.t.textContent = PT.open(ch.host); ui.t.title = PT.keysCh;
+      pbSet("pl", PT.use, "pb go"); ui.nb.textContent = PT.fresh;
+    } else if (cd) {
+      if (cd.held) ui.t.textContent = PT.held;
+      else { ui.t.textContent = PT.start(); const b = document.createElement("b"); b.textContent = cd.n; ui.t.append(b, PT.sec); }
+      pbSet("pl", PT.now, "pb go");
+    } else if (ended) {
+      ui.t.textContent = PT[ended];
+    } else {
+      const lw = lastWhat && actLabels(RU)[lastWhat];
+      ui.t.textContent = st && st.paused ? PT.paused : lw ? "Claude: " + lw : PT.work;
+      if (st && st.paused) pbSet("pl", PT.resume, "pb res"); else pbSet("pa", PT.pause, "pb");
+    }
+    ui.pb.style.display = (off && !cd) || ended ? "none" : "";
+    ui.sb.style.display = off || cd || ch || ended ? "none" : "";
+    ui.rd.className = "rd" + (st && st.recording ? " on" : ""); ui.rd.title = PT.recOn;
+    ui.mb.style.display = off ? "none" : "";
+    drawMenu();
+  }
+  // The menu is rebuilt on every status change; view "log" drills into the action log for this site.
+  // Menu icons: small line drawings in the style of the system's menus (14 pt, current text colour).
+  const ICONS = {
+    pause: [["rect", { x: 3.5, y: 2.5, width: 2.6, height: 9, rx: 0.8, fill: "currentColor", stroke: "none" }], ["rect", { x: 7.9, y: 2.5, width: 2.6, height: 9, rx: 0.8, fill: "currentColor", stroke: "none" }]],
+    play: [["path", { d: "M4 2.6v8.8c0 .5.5.8.9.5l6.7-4.4c.4-.2.4-.8 0-1L4.9 2.1c-.4-.3-.9 0-.9.5z", fill: "currentColor", stroke: "none" }]],
+    stop: [["rect", { x: 2.5, y: 2.5, width: 9, height: 9, rx: 2, fill: "currentColor", stroke: "none" }]],
+    rec: [["circle", { cx: 7, cy: 7, r: 4.6, fill: "currentColor", stroke: "none" }]],
+    recStop: [["circle", { cx: 7, cy: 7, r: 5.6 }], ["rect", { x: 4.9, y: 4.9, width: 4.2, height: 4.2, rx: 0.8, fill: "currentColor", stroke: "none" }]],
+    log: [["path", { d: "M5.5 3.5h6M5.5 7h6M5.5 10.5h6" }], ["circle", { cx: 2.7, cy: 3.5, r: 0.9, fill: "currentColor", stroke: "none" }], ["circle", { cx: 2.7, cy: 7, r: 0.9, fill: "currentColor", stroke: "none" }], ["circle", { cx: 2.7, cy: 10.5, r: 0.9, fill: "currentColor", stroke: "none" }]],
+    back: [["path", { d: "M8.8 2.8 4.6 7l4.2 4.2" }]],
+    more: [["path", { d: "M5.2 2.8 9.4 7l-4.2 4.2" }]],
+    check: [["path", { d: "M2.8 7.3 5.6 10l5.6-6" }]],
+  };
+  function icon(name) {
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 14 14", width: 14, height: 14, fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round" })) svg.setAttribute(k, v);
+    for (const [tag, attrs] of ICONS[name] || []) { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); svg.append(e); }
+    return svg;
+  }
+  function mItem(label, opts = {}) {
+    const r = document.createElement("div"); r.className = "mi" + (opts.cls ? " " + opts.cls : "");
+    const c = document.createElement("span"); c.className = "ck";
+    const ic = opts.check ? "check" : opts.icon;
+    if (ic && ICONS[ic]) c.append(icon(ic)); else c.textContent = ic || "";
+    const l = document.createElement("span"); l.className = "lb"; l.textContent = label;
+    r.append(c, l);
+    if (opts.sc) { const k = document.createElement("span"); k.className = "sc"; if (ICONS[opts.sc]) k.append(icon(opts.sc)); else k.textContent = opts.sc; r.append(k); }
+    if (opts.on) r.onclick = (e) => { if (e.isTrusted) opts.on(); };
+    return r;
+  }
+  const mSep = () => { const d = document.createElement("div"); d.className = "ms"; return d; };
+  const mHead = (t) => { const d = document.createElement("div"); d.className = "mh"; d.textContent = t; return d; };
+  async function showLog() {
+    ui.view = "log"; drawMenu();
+    let r = null;
+    try { r = await api.runtime.sendMessage({ pill: true, ui: "journal", site: true, limit: 20 }); } catch (err) {}
+    if (ui.view !== "log") return;
+    const jl = ui.m.querySelector(".jl"); if (!jl) return;
+    jl.innerHTML = "";
+    const list = (r && r.journal) || [];
+    if (!list.length) { const p = document.createElement("p"); p.textContent = PT.empty; jl.append(p); }
+    for (const x of list) jl.append(journalRow(x, RU, false, (file) => pillSend({ ui: "open", file })));
+  }
+  function drawMenu() {
+    const m = ui.m; m.innerHTML = "";
+    if (ui.view === "log") {
+      m.append(mItem(PT.back, { icon: "back", on: () => { ui.view = "main"; drawMenu(); } }), mSep());
+      const jl = document.createElement("div"); jl.className = "jl"; m.append(jl);
+      return;
+    }
+    const paused = st && st.paused;
+    m.append(
+      mItem(paused ? PT.resume : PT.pause, { icon: paused ? "play" : "pause", sc: PT.space, on: () => pillSend({ ui: paused ? "resume" : "pause" }) }),
+      mItem(PT.stop, { cls: "red", icon: "stop", sc: "esc", on: emergencyStop }),
+      mSep(),
+      st && st.recording ? mItem(PT.recStop, { cls: "rec", icon: "recStop", on: () => pillSend({ ui: "record", on: false }) })
+                         : mItem(PT.rec, { cls: "rec", icon: "rec", on: () => pillSend({ ui: "record", on: true }) }),
+      mItem(PT.jn, { icon: "log", sc: "more", on: showLog }),
+      mSep(),
+      mHead(PT.site + " · " + location.hostname));
+    for (const r of ["allow", "ask", "block"]) m.append(mItem(PT[r], { check: st && st.rule === r, on: () => pillSend({ ui: "rule", rule: r }) }));
+  }
+  // "A tab with this site is already open": Claude asked for a new tab. Enter or the blue button = use the open one,
+  // N or "Open new" = a new tab, Esc = neither (the call is refused). Real input only.
+  function finishChoice(r) {
+    if (!ch) return;
+    const c = ch; ch = null; clearTimeout(c.timer); c.resolve(r); drawPill(); scheduleHide();
+  }
+  // "I'll fill it": focus the field and wait for Done (up to 2 minutes); Done with the field still empty keeps waiting.
+  function fillStep() {
+    if (!ch || !ch.fill) return;
+    let el = null;
+    try { el = ch.fill.ref ? byId.get(ch.fill.ref) : null; } catch (e) {}
+    if (!ch.self) {
+      ch.self = true; clearTimeout(ch.timer); ch.timer = setTimeout(() => finishChoice("timeout"), 120000);
+      if (el && el.focus) { try { el.scrollIntoView({ block: "center" }); el.focus(); } catch (e) {} }
+      return drawPill();
+    }
+    if (el && "value" in el && !el.value) { ch.empty = true; drawPill(); setTimeout(() => { if (ch) { ch.empty = false; drawPill(); } }, 2000); return; }
+    finishChoice("filled");
+  }
+  function finishCountdown(r) {
+    if (!cd) return;
+    const c = cd; cd = null; cdEnded = Date.now(); clearInterval(c.timer); c.resolve(r); drawPill(); scheduleHide();
+  }
+  function emergencyStop() {
+    finishCountdown("cancel");
+    pillSend({ ui: "pause" }); // this task, like Space; a pause for everyone is only in the toolbar popup
+  }
+  function onKey(e) {
+    if (!e.isTrusted || !pillShown()) return;
+    if (ch && ch.fill) {
+      if (e.key === "Escape" && !editable()) { e.preventDefault(); e.stopPropagation(); return finishChoice("cancel"); }
+      return;
+    }
+    if (ch) {
+      // Enter and Esc answer the question even when a field has the focus (many sites focus their search box, and Enter there
+      // used to submit the page's form instead, which reloaded the page and the question with it). N only outside fields.
+      const k = e.key.toLowerCase(), r = e.key === "Enter" ? "use" : e.key === "Escape" ? "cancel" : !editable() && (k === "n" || k === "т") ? "new" : null;
+      if (r) { e.preventDefault(); e.stopPropagation(); return finishChoice(r); }
+      return;
+    }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); return emergencyStop(); }
+    if (editable()) return;
+    // Countdown: Enter starts now, Space holds/continues it.
+    if (cd && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); return finishCountdown("go"); }
+    if (cd && e.key === " ") { e.preventDefault(); e.stopPropagation(); cd.held = !cd.held; cd.heldFor = 0; return drawPill(); }
+    // A Space that lands just after the countdown ran out was meant for the countdown: swallow it instead of pausing.
+    if (!cd && e.key === " " && Date.now() - cdEnded < 1500) { e.preventDefault(); e.stopPropagation(); return; }
+    if (!cd && e.key === " " && st && !st.offline) { e.preventDefault(); e.stopPropagation(); pillSend({ ui: st.paused ? "resume" : "pause" }); }
+  }
+  function scheduleHide() {
+    clearTimeout(markTimer);
+    markTimer = setTimeout(() => {
+      if (!markHost) return;
+      if (hover || cd || ch || ui.m.classList.contains("open")) return scheduleHide();
+      markHost.__w.classList.remove("on"); // fade out, then take it out of the way
+      setTimeout(() => { if (markHost && !markHost.__w.classList.contains("on")) markHost.style.display = "none"; }, 400);
+    }, PILL_IDLE_MS);
+  }
+  // The pill stays up for as long as Claude is working (the same quiet minute that brings back the countdown), so it does not
+  // blink on and off between actions.
+  const PILL_IDLE_MS = 60000;
   function agentMark(p) {
     if (!document.documentElement) return true;
-    if (p.on === false) { if (markHost) markHost.style.display = "none"; return true; }
+    if (p.refresh) { if (markHost && markHost.style.display !== "none") pillSend({}); return true; }
+    if (p.end && p.note && markHost && !cd && !ch) { // stopped: say so for 3 s, then away
+      ended = p.note; markHost.style.display = "block"; markHost.style.visibility = ""; markHost.__w.classList.add("on"); drawPill();
+      setTimeout(() => { ended = null; agentMark({ end: true }); }, 3000);
+      return true;
+    }
+    if (p.end) { // the piece of work is over: away, unless the person is in the middle of a countdown or a question
+      if (markHost && !cd && !ch) {
+        ui.m.classList.remove("open"); markHost.__w.classList.remove("on");
+        setTimeout(() => { if (markHost && !markHost.__w.classList.contains("on")) markHost.style.display = "none"; }, 400);
+      }
+      return true;
+    }
+    // Screenshots and OCR: invisible for that one capture, without a fade or a layout change, and back right after.
+    if (p.on === false) { if (markHost) markHost.style.visibility = "hidden"; return true; }
+    if (p.what) lastWhat = String(p.what);
+    ended = null;
     if (!markHost) {
       markHost = document.createElement("div");
       markHost.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:none";
       const sr = markHost.attachShadow({ mode: "closed" });
-      const ru = (navigator.language || "").toLowerCase().startsWith("ru");
-      const css = document.createElement("style");
-      css.textContent = ".f{position:fixed;inset:0;box-shadow:inset 0 0 0 3px #f59e0b,inset 0 0 28px 6px rgba(245,158,11,.40);animation:p 1.8s ease-in-out infinite}" +
-        ".l{position:fixed;top:10px;right:12px;background:#f59e0b;color:#1f1300;font:600 12px/1 -apple-system,system-ui,sans-serif;padding:6px 11px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25)}" +
-        "@keyframes p{50%{box-shadow:inset 0 0 0 3px #f59e0b,inset 0 0 14px 2px rgba(245,158,11,.25)}}@media(prefers-reduced-motion:reduce){.f{animation:none}}";
+      const css = document.createElement("style"); css.textContent = MARK_CSS + PILL_CSS;
+      const w = document.createElement("div"); w.className = "w";
       const f = document.createElement("div"); f.className = "f";
-      const l = document.createElement("div"); l.className = "l"; l.textContent = ru ? "Claude работает в этой вкладке" : "Claude is working in this tab";
-      sr.append(css, f, l);
+      const h = document.createElement("div"); h.className = "h";
+      const pill = document.createElement("div"); pill.className = "p";
+      const dots = document.createElement("span"); dots.className = "d"; dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+      const t = document.createElement("span");
+      const rd = document.createElement("i"); rd.className = "rd";
+      const pb = document.createElement("button"), mb = document.createElement("button"); mb.textContent = "▾";
+      const nb = document.createElement("button"); nb.className = "pb"; nb.style.display = "none";
+      const sb = document.createElement("button"); sb.className = "pb stop"; sb.append(icon("stop"));
+      sb.lastChild.setAttribute("width", 11); sb.lastChild.setAttribute("height", 11); sb.append(PT.end);
+      sb.onclick = (e) => { if (e.isTrusted) pillSend({ ui: "stop" }); };
+      nb.onclick = (e) => { if (!e.isTrusted) return; if (ch && ch.fill) return finishChoice("claude"); finishChoice("new"); };
+      const m = document.createElement("div"); m.className = "m";
+      pill.append(dots, rd, t, pb, sb, nb, mb, m); w.append(f, h, pill); sr.append(css, w);
+      pb.onclick = (e) => { if (!e.isTrusted) return; if (ch && ch.fill) return fillStep(); if (ch) return finishChoice("use"); if (cd) return finishCountdown("go"); if (st) pillSend({ ui: st.paused ? "resume" : "pause" }); };
+      mb.onclick = (e) => { if (!e.isTrusted) return; m.classList.toggle("open"); ui.view = "main"; if (m.classList.contains("open")) pillSend({}); };
+      pill.onmouseenter = () => { hover = true; };
+      pill.onmouseleave = () => { hover = false; };
+      markHost.__w = w;
+      ui = { t, rd, pb, sb, nb, mb, m, view: "main" };
+      window.addEventListener("keydown", onKey, true);
     }
     if (!markHost.isConnected) document.documentElement.appendChild(markHost);
+    markHost.style.visibility = "";
     markHost.style.display = "block";
-    clearTimeout(markTimer);
-    markTimer = setTimeout(() => { if (markHost) markHost.style.display = "none"; }, 6000);
-    return true;
+    if (p.instant) { // a new page of the tab Claude works on: already there, no fade-in
+      const w = markHost.__w; w.style.transition = "none"; w.classList.add("on");
+      requestAnimationFrame(() => { w.style.transition = ""; });
+    } else requestAnimationFrame(() => markHost && markHost.__w.classList.add("on"));
+    let wait = true;
+    if (p.choice) {
+      if (ch) finishChoice("new"); // an older question nobody answered
+      wait = new Promise((resolve) => {
+        ch = { host: String(p.choice.host || ""), fill: p.choice.fill || null, resolve };
+        ch.timer = setTimeout(() => finishChoice("timeout"), p.choice.fill ? 120000 : 30000);
+      });
+    } else if (p.countdown && !cd) {
+      wait = new Promise((resolve) => {
+        cd = { n: p.countdown, resolve };
+        // A held countdown gives up after 30 s ("hold": the call is refused, nothing done), before the server's 45 s call timeout.
+        cd.timer = setInterval(() => {
+          if (!cd) return;
+          if (cd.held) { if (++cd.heldFor >= 30) finishCountdown("hold"); return; }
+          if (--cd.n <= 0) finishCountdown("go"); else drawPill();
+        }, 1000);
+      });
+    } else if (p.countdown && cd) {
+      const c = cd; wait = new Promise((resolve) => { const r0 = c.resolve; c.resolve = (v) => { r0(v); resolve(v); }; });
+    }
+    drawPill();
+    pillSend({});
+    scheduleHide();
+    return wait;
   }
 
   if (window !== window.top) {
     try { Promise.resolve(api.runtime.sendMessage({ cmd: "frame_hello", url: location.href })).catch(() => {}); } catch (e) {}
   }
+  // Passwords never leave the page: whatever a command returns (eval results included), the current values of password
+  // fields in this document are replaced with "[hidden password]". The page itself keeps working with the real values.
+  function passwordValues() {
+    const vals = [];
+    const walk = (root) => {
+      for (const el of root.querySelectorAll('input[type=password], input[autocomplete$="password"]')) if (el.value && el.value.length >= 3) vals.push(el.value);
+      for (const el of root.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
+    };
+    try { walk(document); } catch (e) {}
+    return vals.sort((a, b) => b.length - a.length);
+  }
+  function scrubPasswords(v, vals) {
+    if (!vals.length) return v;
+    if (typeof v === "string") { for (const pw of vals) if (v.includes(pw)) v = v.split(pw).join("[hidden password]"); return v; }
+    if (Array.isArray(v)) return v.map((x) => scrubPasswords(x, vals));
+    if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) o[k] = scrubPasswords(v[k], vals); return o; }
+    return v;
+  }
+
   api.runtime.onMessage.addListener((msg) => {
+    const r = answer(msg);
+    return r && typeof r.then === "function" ? r.then((v) => scrubPasswords(v, passwordValues())) : r;
+  });
+  // For the recording: where on screen the text Claude typed shows (fields holding it, and the page's own text repeating it,
+  // like "Results for …"), as fractions of the view, so the frame is painted over there. Only the rectangles leave the page.
+  // A field Claude types into: secret (password, card, one-time code) or not, and its name, for the recording's step.
+  // Secret or personal: passwords, cards, codes, and fields for a name, e-mail, phone, address, birth date or ID number
+  // (by type, autocomplete, name, id, placeholder or label), whatever was typed into them.
+  function privateField(el) {
+    const ac = (el.getAttribute("autocomplete") || "").toLowerCase(), ty = (el.type || "").toLowerCase();
+    if (ty === "password" || ty === "email" || ty === "tel") return true;
+    if (/cc-|one-time-code|password|name|email|tel|address|postal|bday|username/.test(ac)) return true;
+    // Date-of-birth pickers are often three bare selects (days, months, years).
+    if (el.tagName === "SELECT" && /^(b?days?|months?|years?|dob.*|birth.*)$/i.test(el.name || el.id || "")) return true;
+    let lab = "";
+    try { lab = Array.from(el.labels || []).map((l) => l.textContent).join(" "); } catch (e) {}
+    const words = [el.name, el.id, el.getAttribute("placeholder"), el.getAttribute("aria-label"), lab].join(" ");
+    return /card|cvc|cvv|pass|pin\b|name|e-?mail|phone|tel\b|mobile|address|street|city|zip|postal|post ?code|ssn|social|birth|dob|passport|iban|account|имя|фамил|отчеств|почт|телефон|адрес|улиц|город|индекс|паспорт|рожден|снилс|инн\b/i.test(words);
+  }
+  // "secret" (password, card, one-time code, ID numbers), "personal" (name, e-mail, phone, address, birth date) or "".
+  function fieldKind(el) {
+    if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || "")) return "";
+    const ac = (el.getAttribute("autocomplete") || "").toLowerCase(), ty = (el.type || "").toLowerCase();
+    let lab = "";
+    try { lab = Array.from(el.labels || []).map((l) => l.textContent).join(" "); } catch (e) {}
+    const words = [el.name, el.id, el.getAttribute("placeholder"), el.getAttribute("aria-label"), lab].join(" ");
+    if (ty === "password" || /cc-|one-time-code|password/.test(ac) || /card|cvc|cvv|passw|pin\b|ssn|social sec|passport|iban|account n|пароль|карт|паспорт|снилс|инн\b|код из|cvv/i.test(words)) return "secret";
+    return privateField(el) ? "personal" : "";
+  }
+  // A control that moves money or deletes something: "money", "delete" or "".
+  function actionKind(t) {
+    const s = String(t || "").toLowerCase();
+    if (/\b(pay|pay now|buy|buy now|purchase|checkout|check out|place order|order now|confirm order|confirm payment|submit payment|send money|send payment|transfer|withdraw|top ?up|donate|subscribe now|complete purchase)\b|оплат|купить|покупк|оформить|заказать|подтвердить заказ|подтвердить оплат|подтвердить платеж|подтвердить платёж|перевест|перевод|отправить деньги|отправить перевод|снять|пополнить|пожертв/.test(s)) return "money";
+    if (/\b(delete|remove account|close account|deactivate|erase|wipe)\b|удалить|удаление|закрыть сч[её]т|деактив/.test(s)) return "delete";
+    return "";
+  }
+  // A bank or payment page: a sign-in or payment form with a password or card field on a page that talks about banking.
+  function riskyPage() {
+    const h = location.hostname;
+    if (/(^|\.)(paypal|stripe|wise|revolut|sberbank|tinkoff|tbank|vtb|alfabank|raiffeisen|chase|wellsfargo|bankofamerica|citi|hsbc|barclays|santander|ing|n26|monzo|payoneer|venmo|cash\.app|zelle|westernunion|moneygram)\./i.test(h + ".") || /bank|банк/i.test(h)) return true;
+    const secret = Array.from(document.querySelectorAll("input")).some((f) => fieldKind(f) === "secret");
+    if (!secret) return false;
+    const t = (document.title + " " + (document.body ? document.body.innerText.slice(0, 5000) : "")).toLowerCase();
+    return /\b(bank|banking|payment|wire transfer|online banking)\b|банк|платёж|платеж|перевод/.test(t);
+  }
+  function fieldNote(el) {
+    if (window !== window.top) return;
+    const secret = privateField(el);
+    // A private field is named only by its label, placeholder or aria-label (never from what is in it).
+    let lab = "";
+    try { lab = Array.from(el.labels || []).map((l) => l.textContent).join(" "); } catch (e) {}
+    const plain = (lab || el.getAttribute("aria-label") || el.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim();
+    try { Promise.resolve(api.runtime.sendMessage({ cmd: "field", secret, name: secret ? plain : stepName(el) })).catch(() => {}); } catch (e) {}
+  }
+  // Each text: its rectangles as fractions of the view (fields holding it, secret or personal fields always count as holding a secret
+  // one, and the page's own text repeating it). Only the rectangles leave the page.
+  function typedRects(texts) {
+    const W = innerWidth, H = innerHeight, pad = 4;
+    return texts.map((t) => {
+      const w = String(t || "").trim().toLowerCase(), out = [];
+      const add = (r) => {
+        if (out.length >= 30 || r.width <= 0 || r.height <= 0 || r.bottom < 0 || r.top > H || r.right < 0 || r.left > W) return;
+        out.push([(r.left - pad) / W, (r.top - pad) / H, (r.width + 2 * pad) / W, (r.height + 2 * pad) / H]);
+      };
+      if (!w) { // secret or personal fields (password, card, name, e-mail, phone, address…) with something in them: their text never leaves the page
+        for (const el of document.querySelectorAll("input, textarea, select")) {
+          if (el.value && el.type !== "hidden" && el.type !== "checkbox" && el.type !== "radio" && privateField(el)) add(el.getBoundingClientRect());
+        }
+        return out;
+      }
+      if (w.length < 2) return out;
+      for (const el of document.querySelectorAll("input, textarea, [contenteditable=''], [contenteditable='true']")) {
+        const v = (el.isContentEditable ? el.innerText : el.value || "").toLowerCase();
+        if (v && v.includes(w)) add(el.getBoundingClientRect());
+      }
+      const tw = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+      for (let n = tw.nextNode(); n && out.length < 30; n = tw.nextNode()) {
+        const s = n.nodeValue.toLowerCase();
+        for (let i = s.indexOf(w); i >= 0 && out.length < 30; i = s.indexOf(w, i + w.length)) {
+          const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + w.length);
+          for (const b of r.getClientRects()) add(b);
+        }
+      }
+      return out;
+    });
+  }
+  function answer(msg) {
     const p = msg.params || {};
     // Child frames answer only requests addressed to them (background sets __frame), so the top page keeps answering by default.
     if (window !== window.top && !p.__frame) return;
@@ -541,6 +996,29 @@
         case "key": return Promise.resolve(key(p));
         case "scroll": return Promise.resolve(scroll(p));
         case "form_input": return Promise.resolve(formInput(p));
+        case "field_kind": { // what a type/form_input/click/Enter would touch, so the server can ask the person first
+          let el = null;
+          try {
+            if (p.ref) el = target(p);
+            else if (typeof p.x === "number" && typeof p.y === "number") el = document.elementFromPoint(p.x, p.y);
+            else el = document.activeElement;
+          } catch (e) {}
+          const r = { kind: "", name: "", risky: riskyPage() };
+          if (!el) return Promise.resolve(r);
+          if (p.act === "click" || p.act === "key") {
+            // The control a click (or Enter in a form) sets off: its text, value, aria-label and title.
+            let c = el.closest ? el.closest("button, a, [role=button], input[type=submit], input[type=button], input[type=image]") || el : el;
+            if (p.act === "key") c = el.form ? el.form.querySelector("button[type=submit], button:not([type]), input[type=submit]") || el : el;
+            const n = [c.innerText || c.textContent, c.value, c.getAttribute && c.getAttribute("aria-label"), c.getAttribute && c.getAttribute("title")].filter((x) => typeof x === "string").join(" ").replace(/\s+/g, " ").trim().slice(0, 80);
+            r.name = n.slice(0, 40);
+            r.kind = actionKind(n);
+            if (!r.kind && p.act === "key" && el.form && Array.from(el.form.elements).some((f) => f.value && fieldKind(f) === "secret")) r.kind = "login";
+            return Promise.resolve(r);
+          }
+          r.kind = fieldKind(el);
+          r.name = (Array.from(el.labels || []).map((l) => l.textContent).join(" ") || el.getAttribute("aria-label") || el.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim().slice(0, 40);
+          return Promise.resolve(r);
+        }
         case "wait": return wait(p);
         case "screen_point": return Promise.resolve(screenPoint(p));
         case "eval_page": return evalPage(p).catch((e) => ({ __error: String((e && e.message) || e) }));
@@ -553,9 +1031,12 @@
         case "dialog": return Promise.resolve(dialogCmd(p));
         case "element_rect": return Promise.resolve(elementRect(p));
         case "agent_mark": return Promise.resolve(agentMark(p));
+        case "typed_rects": return Promise.resolve(typedRects(p.texts || []));
+        case "ping": return Promise.resolve(window !== window.top || document.visibilityState !== "visible" ? null : document.hasFocus() ? "focus" : "pong");
+        case "scrub": return Promise.resolve(p.value);
       }
     } catch (e) {
       return Promise.reject(e);
     }
-  });
+  }
 })();
