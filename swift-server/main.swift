@@ -6,7 +6,7 @@ import Network
 import CryptoKit
 import Security
 
-let SERVER_VERSION = "1.2.1"
+let SERVER_VERSION = "1.2.2"
 let port = UInt16(ProcessInfo.processInfo.environment["SAFARI_CLAUDE_PORT"] ?? "") ?? 18765
 let NOT_CONNECTED = "Safari extension is not connected. Open Safari and enable 'Claude for Safari' (Safari > Settings > Extensions)."
 let Q = DispatchQueue(label: "claude-safari-server")
@@ -395,13 +395,14 @@ func handle(_ line: String) {
 
 // An update replaces the server file while Claude Desktop keeps this process (and its old code) running. When the file has changed and
 // nothing is in flight, the process starts the new file in its place: the same stdin/stdout, so Claude Desktop does not need a restart.
+// The file is watched by path and by modification time and size (not inode), so replacing the whole app is noticed; it is only read, the signature stays intact.
 // It then tells the client that the tool list may have changed.
 var inflight = 0
 let exePath = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().path // the old path may be a link into the server app bundle
-func exeStamp() -> String { (try? FileManager.default.attributesOfItem(atPath: exePath)).map { "\($0[.systemFileNumber] ?? 0) \(($0[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0) \($0[.size] ?? 0)" } ?? "" }
+func exeStamp() -> String { (try? FileManager.default.attributesOfItem(atPath: exePath)).map { "\(($0[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0) \($0[.size] ?? 0)" } ?? "" }
 let exeStart = exeStamp()
 func selfUpdateTick() {
-    guard !exeStart.isEmpty, exeStamp() != exeStart, inflight == 0, Date().timeIntervalSince1970 - (lastCallAt ?? 0) > 5 else { return }
+    guard !exeStart.isEmpty, exeStamp() != exeStart, !exeStamp().isEmpty, inflight == 0, Date().timeIntervalSince1970 - (lastCallAt ?? 0) > 5 else { return }
     hubListener?.cancel(); usleep(300_000)
     var args = CommandLine.arguments; if !args.contains("--resumed") { args.append("--resumed") }
     var cargs: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]

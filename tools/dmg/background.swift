@@ -71,7 +71,7 @@ func render(scale: CGFloat, to path: String) {
         let h = NSBezierPath(); h.move(to: NSPoint(x: 162, y: y(292))); h.line(to: NSPoint(x: 150, y: y(285))); h.line(to: NSPoint(x: 150, y: y(299))); h.close(); h.fill()
     }
     block(2, L("Сервер для Claude", "Server for Claude"),
-          L("Мастер сам положит папку в /Users/Shared и добавит её в Claude Desktop. Без мастера — см. README.txt. Затем перезапустите Claude Desktop (⌘Q).", "The wizard puts the folder into /Users/Shared and adds it to Claude Desktop. Without the wizard, see README.txt. Then restart Claude Desktop (⌘Q)."), x: 215)
+          L("Сервер уже внутри приложения: мастер сам добавит его в Claude Desktop. Без мастера — см. README.txt. Затем перезапустите Claude Desktop (⌘Q).", "The server is already inside the app: the wizard adds it to Claude Desktop. Without the wizard, see README.txt. Then restart Claude Desktop (⌘Q)."), x: 215)
     text(L("README.txt: краткая инструкция. Полная, с примерами и вариантом без сертификата: github.com/KLon777/claude-in-safari", "README.txt: short instructions. Full guide, with examples and the no-certificate route: github.com/KLon777/claude-in-safari"),
          NSRect(x: tx, y: y(tops[3] + 62), width: tw, height: 44), size: 11.5, color: grey)
 

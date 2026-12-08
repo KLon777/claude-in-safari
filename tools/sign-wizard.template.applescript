@@ -96,10 +96,9 @@ on wizard()
 		on error
 			shAdmin("rm -rf " & quoted form of target & " && cp -R " & quoted form of src & " /Applications/")
 		end try
-		-- the MCP server folder goes to /Users/Shared (no password needed)
+		-- Claude Desktop's config gets the server inside the app
 		try
-			sh("test -d " & quoted form of (here & "/Claude Safari Server") & " && rm -rf '/Users/Shared/Claude Safari Server' && cp -R " & quoted form of (here & "/Claude Safari Server") & " /Users/Shared/")
-			sh("'/Users/Shared/Claude Safari Server/claude-safari-server' --install")
+			sh(quoted form of (target & "/Contents/Helpers/Claude Safari Server.app/Contents/MacOS/claude-safari-server") & " --install")
 		end try
 	end if
 
@@ -125,7 +124,7 @@ on wizard()
 		if ident is "" and (r is bCheck) then display notification "@@notif_nocert@@" with title T
 	end repeat
 
-	-- Step 3: sign (extension first, then the app, keeping the sandbox entitlements)
+	-- Step 3: sign (from the inside out: the server and its helper bundle, the extension, the app; keeping the sandbox entitlements)
 	askUser("@@sign_ready@@", {bSign}, bSign)
 	set progress total steps to 3
 	set progress completed steps to 0
@@ -133,6 +132,8 @@ on wizard()
 	set q to quoted form of target
 	sh("xattr -cr " & q)
 	set progress completed steps to 1
+	set sb to target & "/Contents/Helpers/Claude Safari Server.app"
+	sh("codesign --force --sign " & ident & " -i local.claudeinsafari.server " & quoted form of (sb & "/Contents/MacOS/claude-safari-server") & " 2>&1 && codesign --force --sign " & ident & " " & quoted form of sb & " 2>&1")
 	sh("for A in " & q & "/Contents/PlugIns/*.appex " & q & "; do codesign --force --sign " & ident & " --preserve-metadata=entitlements --options runtime \"$A\" 2>&1 || exit 1; done")
 	set progress completed steps to 2
 	sh("codesign --verify --deep --strict " & q & " 2>&1")

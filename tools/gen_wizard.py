@@ -13,7 +13,7 @@ S = {
         "btn_store": "Открыть App Store", "btn_xcode": "Открыть Xcode",
         "btn_sign": "Подписать", "btn_done": "Готово", "btn_open_app": "Открыть приложение",
         "intro": "Это мастер подписи приложения «Claude in Safari» вашим собственным бесплатным сертификатом Apple Development.\n\n"
-                 "Мастер скопирует приложение в «Программы» и подпишет его, а папку «Claude Safari Server» положит в /Users/Shared.\n\n"
+                 "Мастер скопирует приложение (сервер для Claude уже внутри него) в «Программы» и подпишет его целиком.\n\n"
                  "Нужен Apple ID.",
         "notfound_a": "Не нахожу «", "notfound_b": "» рядом с мастером.",
         "xcode_step": "Шаг 1 из 2: установите Xcode.\nОн бесплатный (~10 ГБ) и нужен только чтобы получить сертификат.",
@@ -25,11 +25,11 @@ S = {
                      "Потом нажмите «Проверить».\n\nОкно мастера скрылось? Нажмите его значок в Dock.",
         "err_no_xcode": "Xcode не установлен.", "err_no_cert": "Сертификат не найден.",
         "notif_nocert": "Сертификат пока не найден",
-        "sign_ready": "Сертификат найден. Сейчас приложение будет подписано.\nmacOS может спросить доступ к ключу — нажмите «Всегда разрешать».",
+        "sign_ready": "Сертификат найден. Сейчас приложение (вместе с сервером) будет подписано.\nmacOS может спросить доступ к ключу — нажмите «Всегда разрешать».",
         "progress": "Подписываю…",
-        "done": "Готово: приложение подписано вашим сертификатом.\n\n"
-                "Сервер добавлен в Claude Desktop; перезапустите Claude Desktop (⌘Q). Дальше: откройте приложение ➜ Safari ➜ Настройки ➜ Расширения ➜ включите «Claude in Safari» и разрешите все сайты.\n"
-                "Сертификат действует год; после обновления приложения запустите мастер снова.",
+        "done": "Готово: приложение вместе с сервером подписано вашим сертификатом.\n\n"
+                "Сервер из приложения добавлен в Claude Desktop; перезапустите Claude Desktop (⌘Q). Дальше: откройте приложение ➜ Safari ➜ Настройки ➜ Расширения ➜ включите «Claude in Safari» и разрешите все сайты.\n"
+                "Сертификат действует год; после обновления запустите мастер снова: Универсальный доступ сервера сохранится.",
     },
     "en": {
         "title": "Claude in Safari — signing",
@@ -38,7 +38,7 @@ S = {
         "btn_store": "Open App Store", "btn_xcode": "Open Xcode",
         "btn_sign": "Sign", "btn_done": "Done", "btn_open_app": "Open the app",
         "intro": "This wizard signs the \"Claude in Safari\" app with your own free Apple Development certificate.\n\n"
-                 "It copies the app to Applications, signs it, and puts the \"Claude Safari Server\" folder into /Users/Shared.\n\n"
+                 "It copies the app (the server for Claude is already inside it) to Applications and signs all of it.\n\n"
                  "You need an Apple ID.",
         "notfound_a": "'", "notfound_b": "' not found next to the wizard.",
         "xcode_step": "Step 1 of 2: install Xcode.\nIt is free (~10 GB) and only needed to obtain the certificate.",
@@ -50,11 +50,11 @@ S = {
                      "Then click Check.\n\nWizard window hidden? Click its icon in the Dock.",
         "err_no_xcode": "Xcode is not installed.", "err_no_cert": "No certificate found.",
         "notif_nocert": "Certificate not found yet",
-        "sign_ready": "Certificate found. The app will be signed now.\nIf macOS asks for access to the key, choose Always Allow.",
+        "sign_ready": "Certificate found. The app (with its server) will be signed now.\nIf macOS asks for access to the key, choose Always Allow.",
         "progress": "Signing…",
-        "done": "Done: the app is signed with your certificate.\n\n"
-                "The server was added to Claude Desktop; restart Claude Desktop (⌘Q). Next: open the app ➜ Safari ➜ Settings ➜ Extensions ➜ enable \"Claude in Safari\" and allow all websites.\n"
-                "The certificate is valid for one year; run the wizard again after updating the app.",
+        "done": "Done: the app, with its server, is signed with your certificate.\n\n"
+                "The server inside the app was added to Claude Desktop; restart Claude Desktop (⌘Q). Next: open the app ➜ Safari ➜ Settings ➜ Extensions ➜ enable \"Claude in Safari\" and allow all websites.\n"
+                "The certificate is valid for one year; run the wizard again after updating. The server's Accessibility permission is kept.",
     },
 }
 

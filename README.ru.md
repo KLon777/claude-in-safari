@@ -32,18 +32,18 @@
 Нужны macOS с Safari 16.4+, Claude Desktop и бесплатный Apple ID.
 
 1. Скачайте `Claude-in-Safari-ru.dmg` из [Releases](https://github.com/KLon777/claude-in-safari/releases/latest) и откройте.
-2. Запустите **Подписать своим сертификатом**. Мастер скопирует приложение и сервер, проведёт через получение бесплатного сертификата Apple Development и подпишет приложение.
+2. Запустите **Подписать своим сертификатом**. Мастер скопирует приложение (сервер для Claude внутри него), проведёт через получение бесплатного сертификата Apple Development и подпишет всё им, поэтому разрешение Универсального доступа у сервера переживает обновления.
    Xcode нужен только ради сертификата (раз в год, он действует 365 дней); потом его можно удалить.
 
    ![Мастер](docs/install/04-wizard-cert.png)
 3. Откройте приложение, затем Safari → Настройки → Расширения → включите **Claude in Safari** и разрешите все сайты.
 
    ![Расширения Safari](docs/install/09-safari-extension.png)
-4. Полностью перезапустите Claude Desktop (⌘Q). Мастер уже добавил сервер в его конфиг.
+4. Полностью перезапустите Claude Desktop (⌘Q) один раз. Мастер уже добавил сервер в его конфиг; после обновлений перезапуск не нужен.
 
 Проверка: «Открой example.com в Safari и скажи заголовок страницы».
 
-Без сертификата, для быстрой пробы: `xattr -cr` для приложения, `claude-safari-server --install`, затем Safari → Разработка → Разрешить неподписанные расширения (после каждого перезапуска Safari заново). Из исходников: `swiftc -O -swift-version 5 -o claude-safari-server swift-server/*.swift`, Team ID в `.team`, затем `./rebuild.sh`.
+Без сертификата, для быстрой пробы: `xattr -cr` для приложения, `"/Applications/Claude in Safari.app/Contents/Helpers/Claude Safari Server.app/Contents/MacOS/claude-safari-server" --install`, затем Safari → Разработка → Разрешить неподписанные расширения (после каждого перезапуска Safari заново). Из исходников: `swiftc -O -swift-version 5 -o claude-safari-server swift-server/*.swift`, Team ID в `.team`, затем `./rebuild.sh`.
 
 Чтобы Claude не уходил в Chrome, выключите Claude in Chrome и добавьте в предпочтения: «Для любых задач в браузере используй MCP-сервер Claude in Safari (инструменты safari_*), никогда Chrome».
 
@@ -75,7 +75,7 @@
 
 ## Обновления
 
-Сервер раз в день проверяет GitHub и один раз сообщает Claude о новом релизе (`CIS_NO_UPDATE_CHECK=1` отключает).
+Сервер раз в день проверяет GitHub и один раз сообщает Claude о новом релизе (`CIS_NO_UPDATE_CHECK=1` отключает). Чтобы обновиться, скачайте новый DMG и снова запустите мастер: сервер внутри приложения сам перезапустится на новый файл, перезапуск Claude Desktop не нужен.
 
 ## Ограничения
 

@@ -32,18 +32,18 @@ Tools: tabs, page reading (`safari_read_page`, `safari_snapshot`, `safari_reader
 You need macOS with Safari 16.4+, Claude Desktop and a free Apple ID.
 
 1. Download `Claude-in-Safari-en.dmg` from [Releases](https://github.com/KLon777/claude-in-safari/releases/latest) and open it.
-2. Run **Sign with my certificate**. The wizard copies the app and the server, then guides you through getting a free Apple Development certificate and signs the app.
+2. Run **Sign with my certificate**. The wizard copies the app (the server for Claude is inside it), then guides you through getting a free Apple Development certificate and signs everything with it, so the server's Accessibility permission survives updates.
    Xcode is needed only for that certificate (once a year, it is valid for 365 days); afterwards you can delete it.
 
    ![Wizard](docs/install-en/04-wizard-cert.png)
 3. Open the app, then Safari → Settings → Extensions → turn on **Claude in Safari** and allow all websites.
 
    ![Safari extensions](docs/install-en/09-safari-extension.png)
-4. Fully restart Claude Desktop (⌘Q). The wizard has already added the server to its config.
+4. Fully restart Claude Desktop (⌘Q) once. The wizard has already added the server to its config; later updates need no restart.
 
 Try it: "Open example.com in Safari and tell me the page title."
 
-No certificate? Quick try: `xattr -cr` the app, run `claude-safari-server --install`, then Safari → Develop → Allow Unsigned Extensions (repeat after each Safari restart). From source: `swiftc -O -swift-version 5 -o claude-safari-server swift-server/*.swift`, put your Team ID in `.team`, run `./rebuild.sh`.
+No certificate? Quick try: `xattr -cr` the app, run `"/Applications/Claude in Safari.app/Contents/Helpers/Claude Safari Server.app/Contents/MacOS/claude-safari-server" --install`, then Safari → Develop → Allow Unsigned Extensions (repeat after each Safari restart). From source: `swiftc -O -swift-version 5 -o claude-safari-server swift-server/*.swift`, put your Team ID in `.team`, run `./rebuild.sh`.
 
 To keep Claude off Chrome, turn Claude in Chrome off and tell Claude in your preferences: "For any browser task use the Claude in Safari MCP server (safari_* tools), never Chrome."
 
@@ -75,7 +75,7 @@ Check the file: `claude-safari-server --policy`. Try the filter: `echo "jane@exa
 
 ## Updates
 
-The server checks GitHub once a day and tells Claude about a new release (`CIS_NO_UPDATE_CHECK=1` turns it off).
+The server checks GitHub once a day and tells Claude about a new release (`CIS_NO_UPDATE_CHECK=1` turns it off). To update, download the new DMG and run the wizard again: the server inside the app restarts itself into the new file, no Claude Desktop restart needed.
 
 ## Limits
 

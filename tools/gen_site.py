@@ -27,9 +27,9 @@ L = {
               ("Debug", "console, fetch/XHR log, JavaScript in the extension or page world"),
               ("Private", "everything stays on 127.0.0.1; Origin check and token protect the port; site block list and confirmations")],
         steps=["Download <code>Claude-in-Safari-en.dmg</code> from <a href=\"%s\">Releases</a> and open it." % REL,
-               "Run <b>Sign with my certificate</b>: the wizard copies the app to Applications, guides you through a free Apple Development certificate (Xcode + your Apple ID), signs the app and puts the server in place. Without a certificate use Safari &rarr; Develop &rarr; Allow Unsigned Extensions (repeat after each Safari restart).",
+               "Run <b>Sign with my certificate</b>: the wizard copies the app to Applications, guides you through a free Apple Development certificate (Xcode + your Apple ID), signs everything with it (the server for Claude is inside the app). Without a certificate use Safari &rarr; Develop &rarr; Allow Unsigned Extensions (repeat after each Safari restart).",
                "Safari &rarr; Settings &rarr; Extensions: enable <b>Claude in Safari</b> and allow all websites.",
-               "Restart Claude Desktop: the server <b>Claude in Safari</b> is already in its config."],
+               "Restart Claude Desktop once: the server <b>Claude in Safari</b> is already in its config. Later updates need no restart."],
         foot="\"Claude\" is a trademark of Anthropic.",
     ),
     "ru": dict(
@@ -50,9 +50,9 @@ L = {
               ("Отладка", "консоль, журнал fetch/XHR, JavaScript в мире расширения или страницы"),
               ("Приватно", "всё на 127.0.0.1; порт защищают проверка Origin и токен; чёрный список сайтов и подтверждения")],
         steps=["Скачайте <code>Claude-in-Safari-ru.dmg</code> из <a href=\"%s\">Releases</a> и откройте его." % REL,
-               "Запустите <b>«Подписать своим сертификатом»</b>: мастер скопирует приложение в «Программы», проведёт через получение бесплатного сертификата Apple Development (Xcode и ваш Apple ID), подпишет приложение и положит сервер на место. Без сертификата: Safari &rarr; Разработка &rarr; Разрешить неподписанные расширения (после каждого перезапуска Safari заново).",
+               "Запустите <b>«Подписать своим сертификатом»</b>: мастер скопирует приложение в «Программы», проведёт через получение бесплатного сертификата Apple Development (Xcode и ваш Apple ID), подпишет всё им (сервер для Claude внутри приложения). Без сертификата: Safari &rarr; Разработка &rarr; Разрешить неподписанные расширения (после каждого перезапуска Safari заново).",
                "Safari &rarr; Настройки &rarr; Расширения: включите <b>Claude in Safari</b> и разрешите все сайты.",
-               "Перезапустите Claude Desktop: сервер <b>Claude in Safari</b> уже добавлен в его конфиг."],
+               "Один раз перезапустите Claude Desktop: сервер <b>Claude in Safari</b> уже добавлен в его конфиг. После обновлений перезапуск не нужен."],
         foot="«Claude» — торговая марка Anthropic.",
     ),
 }

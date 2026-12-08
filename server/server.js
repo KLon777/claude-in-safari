@@ -143,7 +143,7 @@ const run = (method) => async (args) => {
   catch (e) { return { isError: true, ...text(e.message) }; }
 };
 
-const server = new McpServer({ name: "Claude in Safari", version: "1.2.1" });
+const server = new McpServer({ name: "Claude in Safari", version: "1.2.2" });
 const frame = z.number().optional().describe("Frame id from safari_frames; omit for the top page (child frames are separate documents, so refs and queries apply to one frame at a time)");
 const tabId = z.number().optional().describe("Tab id from safari_tabs; defaults to the active tab");
 

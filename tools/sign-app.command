@@ -59,9 +59,11 @@ if [ -z "$ID" ]; then
 fi
 echo "Сертификат / Certificate: $(security find-identity -v -p codesigning | grep "$ID" | head -1 | sed 's/^[^"]*//')"
 
-# 3. Sign the extension first, then the app, keeping the sandbox entitlements (Safari refuses the extension without them).
+# 3. Sign from the inside out: the server, the extension, the app (keeping the sandbox entitlements: Safari refuses the extension without them).
 say "3/4 Подписываю / Signing (macOS may ask for access to the key: choose \"Always Allow\" / «Всегда разрешать»)"
 xattr -cr "$TARGET"
+SB="$TARGET/Contents/Helpers/Claude Safari Server.app"
+codesign --force --sign "$ID" -i local.claudeinsafari.server "$SB/Contents/MacOS/claude-safari-server" && codesign --force --sign "$ID" "$SB" || die "Не удалось подписать сервер / Signing the server failed"
 for A in "$TARGET"/Contents/PlugIns/*.appex "$TARGET"; do
   codesign --force --sign "$ID" --preserve-metadata=entitlements --options runtime "$A" || die "Не удалось подписать / Signing failed: $A"
 done

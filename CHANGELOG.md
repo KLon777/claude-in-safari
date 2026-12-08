@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.2
+
+One app.
+
+- **The MCP server is inside Claude in Safari.app** (`Contents/Helpers/Claude Safari Server.app`, with its own icon in the Accessibility list), so there is one thing to install, sign and update. The separate "Claude Safari Server" folder is gone from the DMG and nothing goes to /Users/Shared any more.
+- **Signed from the inside out** (server, extension, app): ad-hoc in the public DMG, with your own Apple Development certificate in the wizard, so the server's Accessibility permission survives updates.
+- The wizard puts the path of the server inside the installed app into Claude Desktop's config (`--install` overwrites an older /Users/Shared path). Old installs are not migrated.
+- When the app is replaced, a running server notices the new file at its path and restarts into it when idle: no Claude Desktop restart. It also checks GitHub once a day and tells you about a new version with a link.
+
 ## 1.2.1
 
 More actions need you, whoever asked for them.

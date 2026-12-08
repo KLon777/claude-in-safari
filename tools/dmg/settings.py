@@ -8,7 +8,7 @@ wizard = defines["wizard"] + ".app"  # noqa: F821  (the wizard's file name depen
 
 format = "UDZO"
 filesystem = "HFS+"
-files = [os.path.join(stage, n) for n in (wizard, "Claude in Safari.app", "Claude Safari Server", "README.txt")]
+files = [os.path.join(stage, n) for n in (wizard, "Claude in Safari.app", "README.txt")]
 symlinks = {"Applications": "/Applications"}
 hide_extensions = [wizard, "Claude in Safari.app"]
 background = os.path.join(res, "background.tiff")
@@ -28,6 +28,5 @@ icon_locations = {
     wizard: (120, 160),
     "Claude in Safari.app": (92, 292),
     "Applications": (192, 292),
-    "Claude Safari Server": (120, 424),
     "README.txt": (120, 530),
 }
