@@ -64,7 +64,8 @@ def fake_extension(ws, broken_tab_info):
                 elif meth == "upload_file": res = {"files": [{"name": f["name"], "mime": f["mime"], "len": len(f["data"])} for f in p["files"]], "ref": p.get("ref")}
                 elif meth == "get_text": res = {"text": PII_TEXT, "url": "https://news.example/a?to=jane.doe@example.com"}
                 elif meth == "ask_fill": res = {"answer": {"pwself": "filled", "pwno": "cancel"}.get(p.get("ref"), "claude")}
-                elif meth == "field_kind": res = {"kind": {"pw": "secret", "pwself": "secret", "pwno": "secret", "nm": "personal", "pay": "money", "del": "delete"}.get(p.get("ref"), ""), "name": "Pay now" if p.get("ref") == "pay" else "Password", "risky": p.get("tabId") == 1}
+                elif meth == "field_kind" and p.get("act") == "script": res = {"kind": "script", "path": "/settings/profile" if p.get("tabId") == 3 else "/", "risky": p.get("tabId") == 1}
+                elif meth == "field_kind": res = {"kind": {"pw": "secret", "pwself": "secret", "pwno": "secret", "nm": "personal", "pay": "money", "del": "delete", "auth": "access", "sgn": "signin", "sub": "publish", "irr": "irreversible"}.get(p.get("ref"), ""), "name": "Pay now" if p.get("ref") == "pay" else "Password", "risky": p.get("tabId") == 1}
                 elif meth == "fullshot": res = {"dataUrl": "data:image/png;base64," + PNG, "pages": 1}
                 else: res = {"ok": True, "method": meth, "tab": tid}
                 ws.send({"id": m["id"], "result": res})
@@ -179,6 +180,12 @@ def main():
     e, t = s.tool("safari_click", tabId=2, ref="pay"); check("pay button, answer deny: click refused", e and "payment" in t, t)
     e, t = s.tool("safari_click", tabId=2, ref="del"); check("delete button, answer deny: click refused", e and "deletion" in t, t)
     e, t = s.tool("safari_click", tabId=2, ref="1"); check("ordinary button: not asked", not e, t)
+    e, t = s.tool("safari_click", tabId=2, ref="auth"); check("OAuth authorize / revoke button, answer deny: refused", e and "account access" in t, t)
+    e, t = s.tool("safari_click", tabId=2, ref="sgn"); check("sign-in button (any provider), answer deny: refused", e and "signing in" in t, t)
+    e, t = s.tool("safari_click", tabId=2, ref="sub"); check("submit / sign-up button, answer deny: refused", e and "in the user's name" in t, t)
+    e, t = s.tool("safari_click", tabId=2, ref="irr"); check("button under an irreversible warning, answer deny: refused", e and "cannot be undone" in t, t)
+    e, t = s.tool("safari_eval", tabId=2, code="1"); check("script on a page, answer deny: refused", e and "script" in t, t)
+    e, t = s.tool("safari_eval_page", tabId=3, code="1"); check("script on a settings page: refused without asking", e and "not allowed" in t, t)
     e, t = s.tool("safari_click", tabId=2, ref="pay", action="hover"); check("hover over pay: not asked", not e, t); s.close()
     s = Srv({}, answer="site", extra_env={"CIS_OWNER_ANSWER": "no"})
     e, t = s.tool("safari_click", tabId=2, ref="pay"); check("pay: a dialog yes is not enough, Touch ID no refuses", e and "Touch ID" in t, t)
@@ -350,6 +357,9 @@ def main():
     out = subprocess.run([SERVER, "--redact"], input="Want to learn more about Pro Display XDR?\nApple Intelligence and Siri AI\nMagic Keyboard may be delivered separately\nSigned by Tim Cook\n", capture_output=True, text=True).stdout
     check("redact: product names kept", "Pro Display XDR" in out and "Siri AI" in out and "Magic Keyboard" in out, out)
     check("redact: a person still hidden", "Tim Cook" not in out, out)
+    out = subprocess.run([SERVER, "--redact"], input="Kingston KF556C36BBEK2-32 and ADATA AX5U6000C3016G-DTLABBK\nPay to DE89 3704 0044 0532 0130 00 today\n", capture_output=True, text=True).stdout
+    check("redact: part numbers are not IBANs", "KF556C36BBEK2-32" in out and "AX5U6000C3016G-DTLABBK" in out, out)
+    check("redact: a real IBAN (mod 97) is hidden", "0532 0130" not in out and "[hidden iban]" in out, out)
 
     # 7. upload_file: the server reads the files, refuses protected places and big files
     s = Srv({"allowSensitive": ["news.example"]})
@@ -425,6 +435,13 @@ def main():
     st = json.load(open(s.home + "/.claude-in-safari/status.json")); check("status.json shows paused", st["paused"] is True, st)
     os.remove(s.home + "/.claude-in-safari/paused")
     e, t = s.tool("safari_click", tabId=2, ref="1"); check("pause: removing the file resumes at once", not e, t)
+    # a pause or Stop from the pill is one agent's: another agent's file changes nothing here, this agent's own file stops it
+    open(s.home + "/.claude-in-safari/paused.1", "w").write("stop")
+    e, t = s.tool("safari_click", tabId=2, ref="1"); check("pause: another agent's stop does not touch this agent", not e, t)
+    os.remove(s.home + "/.claude-in-safari/paused.1")
+    open(s.home + "/.claude-in-safari/paused.%d" % s.p.pid, "w").write("stop")
+    e, t = s.tool("safari_click", tabId=2, ref="1"); check("pause: this agent's own stop file refuses its calls", e and "stopped" in t, t)
+    os.remove(s.home + "/.claude-in-safari/paused.%d" % s.p.pid)
     # a call that finds the pause waits for the person to resume (CIS_PAUSE_WAIT here; 30 s normally) instead of failing at once
     open(s.home + "/.claude-in-safari/paused", "w").write("session")
     threading.Timer(0.5, lambda: os.remove(s.home + "/.claude-in-safari/paused")).start()

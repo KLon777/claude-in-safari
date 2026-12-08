@@ -1,15 +1,15 @@
 const api = typeof browser !== "undefined" ? browser : chrome;
 const ru = (navigator.language || "").startsWith("ru");
 const T = ru
-  ? { win: "Окна", wTiled: "встали рядом", wBack: "вернулись", wEnded: "задача завершена", wStopped: "задача остановлена", wAsked: "по вашей просьбе", wKept: "вы их сдвинули, оставлены", wNoAx: "нет Универсального доступа", on: "Claude подключён", busy: "Claude работает", pausedTask: "Пауза этой задачи", stopped: "Задача остановлена", stop: "Остановить", paused: "Выключен", offHint: "Выключить: Claude не сможет ничего делать в Safari ни в одной задаче, пока вы не включите его снова", onHint: "Включить: Claude снова сможет работать в Safari", resumeTask: "Продолжить", off: "Нет связи с сервером", pause: "Выключить", resume: "Включить",
+  ? { win: "Окна", wTiled: "встали рядом", wBack: "вернулись", wEnded: "задача завершена", wStopped: "задача остановлена", wAsked: "по вашей просьбе", wKept: "вы их сдвинули, оставлены", wNoAx: "нет Универсального доступа", on: "Claude подключён", busy: "Claude работает", pausedTask: "Пауза этой задачи", stopped: "Задача остановлена", stop: "Остановить", paused: "Выключен", offHint: "Выключить: Claude не сможет ничего делать в Safari ни в одной задаче, пока вы не включите его снова", onHint: "Включить: Claude снова сможет работать в Safari", resumeTask: "Продолжить", off: "Нет связи с сервером", noAnswer: "Расширение не отвечает — перезапустите Safari", pause: "Выключить", resume: "Включить",
       allow: "Разрешён", ask: "Спрашивать", block: "Запрещён", tid: "Touch ID для подтверждений", red: "Скрытие личных данных", yes: "вкл", no: "выкл", none: "Нет сайта",
       dg: "Диагностика", jn: "Журнал действий", empty: "Пока пусто", recAll: "Записывать каждую сессию", gProt: "Защита", gWork: "Работа", gPerm: "Разрешения macOS", gMore: "Подробнее", site: "Этот сайт", ax: "Универсальный доступ", axWhy: "Нужен, чтобы ставить окна Safari и Claude рядом. Включите claude-safari-server.", tidp: "Touch ID / пароль Mac", granted: "Есть", noAccess: "Нет доступа", winOpen: "Открыть настройки", same: "версии совпадают", recNow: "● Эта сессия записывается", rules: "Правила сайтов", noRules: "Особых правил нет: на всех сайтах Claude разрешён", askAll: "Спрашивать на всех сайтах включено в policy.json", recs: "Записи сессий", noRecs: "Записей пока нет", folder: "Открыть папку", open: "Открыть", share: "Поделиться", shareTip: "Видео с субтитрами и шагами: другой агент повторит их через safari_guide", mb: " МБ", srv: "Сервер", ext: "Расширение", mismatch: "версии не совпадают", resp: "Ответ сервера", ms: " мс", pages: "Страниц расширения на связи",
-      last: "Последнее действие Claude", never: "ещё не было", ago: " назад", pol: "Правила", ok: "в порядке", tida: "Touch ID на этом Mac", ask: "Спрашивать перед", askF: { secret: "паролями и картами", all: "паролями, картами и личными данными", off: "—" }, askM: "оплатой, переводом и удалением", macpw: "пароль macOS", avail: "есть", nat: "нет", copy: "Скопировать", copied: "Скопировано",
+      last: "Последнее действие Claude", never: "ещё не было", ago: " назад", pol: "Правила", ok: "в порядке", tida: "Touch ID на этом Mac", ask: "Спрашивать", askF: { secret: "пароли и карты", all: "пароли, карты и личные данные", off: "—" }, askM: "оплата, перевод и удаление", macpw: "пароль macOS", avail: "есть", nat: "нет", copy: "Скопировать", copied: "Скопировано",
       hint: "Сервер запускает Claude Desktop: откройте его и проверьте, что коннектор Claude in Safari включён." }
-  : { win: "Windows", wTiled: "side by side", wBack: "restored", wEnded: "task finished", wStopped: "task stopped", wAsked: "on request", wKept: "you moved them, left as is", wNoAx: "no Accessibility access", on: "Claude is connected", busy: "Claude is working", pausedTask: "This task is paused", stopped: "Task stopped", stop: "Stop", paused: "Turned off", offHint: "Turn off: Claude can’t do anything in Safari, in any task, until you turn it back on", onHint: "Turn on: Claude can work in Safari again", resumeTask: "Continue", off: "Server not reachable", pause: "Turn off", resume: "Turn on",
+  : { win: "Windows", wTiled: "side by side", wBack: "restored", wEnded: "task finished", wStopped: "task stopped", wAsked: "on request", wKept: "you moved them, left as is", wNoAx: "no Accessibility access", on: "Claude is connected", busy: "Claude is working", pausedTask: "This task is paused", stopped: "Task stopped", stop: "Stop", paused: "Turned off", offHint: "Turn off: Claude can’t do anything in Safari, in any task, until you turn it back on", onHint: "Turn on: Claude can work in Safari again", resumeTask: "Continue", off: "Server not reachable", noAnswer: "Extension not responding — restart Safari", pause: "Turn off", resume: "Turn on",
       allow: "Allowed", ask: "Ask", block: "Blocked", tid: "Touch ID confirmations", red: "Personal data masking", yes: "on", no: "off", none: "No site",
       dg: "Diagnostics", jn: "Action log", empty: "Nothing yet", recAll: "Record every session", gProt: "Protection", gWork: "Work", gPerm: "macOS permissions", gMore: "More", site: "This site", ax: "Accessibility", axWhy: "Needed to put the Safari and Claude windows side by side. Turn on claude-safari-server.", tidp: "Touch ID / Mac password", granted: "Granted", noAccess: "No access", winOpen: "Open settings", same: "versions match", recNow: "● This session is being recorded", rules: "Site rules", noRules: "No special rules: Claude is allowed on every site", askAll: "Ask on every site is on in policy.json", recs: "Session recordings", noRecs: "No recordings yet", folder: "Open folder", open: "Open", share: "Share", shareTip: "Video with subtitles and steps: another agent can repeat them with safari_guide", mb: " MB", srv: "Server", ext: "Extension", mismatch: "versions differ", resp: "Server response", ms: " ms", pages: "Extension pages connected",
-      last: "Claude's last action", never: "none yet", ago: " ago", pol: "Policy", ok: "OK", tida: "Touch ID on this Mac", ask: "Ask before", askF: { secret: "passwords and cards", all: "passwords, cards and personal data", off: "—" }, askM: "payments, transfers and deletion", macpw: "macOS password", avail: "available", nat: "not available", copy: "Copy", copied: "Copied",
+      last: "Claude's last action", never: "none yet", ago: " ago", pol: "Policy", ok: "OK", tida: "Touch ID on this Mac", ask: "Ask", askF: { secret: "passwords and cards", all: "passwords, cards and personal data", off: "—" }, askM: "payments, transfers and deletion", macpw: "macOS password", avail: "available", nat: "not available", copy: "Copy", copied: "Copied",
       hint: "Claude Desktop starts the server: open it and check that the Claude in Safari connector is on." };
 // Action journal rows (the same in content.js and popup.js): a label per tool, a safe detail, the outcome.
 function journalRow(e, ru, withHost, onOpen) {
@@ -100,7 +100,11 @@ let host = "";
 let rtt = null;
 async function send(m) {
   const t0 = performance.now();
-  const r = await api.runtime.sendMessage(Object.assign({ ui: "status", host }, m));
+  // No answer is not an endless wait: the extension's background may be suspended, the server may sit on a Touch ID prompt (up to 60 s).
+  const slow = m.ui && !["status", "journal", "rules", "recordings"].includes(m.ui);
+  let timer; const wait = new Promise((res) => { timer = setTimeout(() => res({ offline: true, noAnswer: true }), slow ? 70000 : 6000); });
+  const r = await Promise.race([api.runtime.sendMessage(Object.assign({ ui: "status", host }, m)).catch(() => ({ offline: true, noAnswer: true })), wait]);
+  clearTimeout(timer);
   if (!m.ui || m.ui === "status") rtt = Math.round(performance.now() - t0);
   return r;
 }
@@ -166,7 +170,7 @@ function drawInner(s) {
   diag(s);
   $("dot").className = "dot " + (off ? "" : s.paused ? "off" : "on");
   const k = s && s.pauseKind;
-  $("state").textContent = off ? T.off : k === "all" ? T.paused : k === "session" ? T.pausedTask : k === "stop" ? T.stopped : s.busy ? T.busy : T.on;
+  $("state").textContent = off ? (s && s.noAnswer ? T.noAnswer : T.off) : k === "all" ? T.paused : k === "session" ? T.pausedTask : k === "stop" ? T.stopped : s.busy ? T.busy : T.on;
   $("stop").style.display = !off && s.busy && k !== "stop" && k !== "all" ? "" : "none";
   $("stop").innerHTML = ""; $("stop").append(icon("stop", 12), T.stop);
   $("stop").onclick = async () => draw(await send({ ui: "stop" }));
@@ -175,7 +179,7 @@ function drawInner(s) {
   $("pause").append(icon(s && s.paused ? "play" : "pause", 12), !(s && s.paused) ? T.pause : k === "all" ? T.resume : T.resumeTask);
   $("pause").title = !(s && s.paused) ? T.offHint : k === "all" ? T.onHint : "";
   $("pause").className = s && s.paused ? "res" : "";
-  $("pause").onclick = async () => draw(await send({ ui: s.paused ? "resume" : "pause" }));
+  $("pause").onclick = async () => { $("pause").disabled = true; $("pause").textContent = "…"; try { draw(await send({ ui: s.paused ? "resume" : "pause" })); } finally { $("pause").disabled = false; } };
   $("site").style.display = off || !host ? "none" : "";
   $("siteL").textContent = T.site; $("host").textContent = host;
   $("seg").innerHTML = "";
@@ -215,7 +219,8 @@ function drawInner(s) {
 })();
 // While the popup is open (e.g. the person is turning on Accessibility in System Settings), the status follows: every 2 s
 // and when the popup comes back into view. Only the header and groups are redrawn; open sections keep their content.
-async function refresh() { if (document.visibilityState === "visible") draw(await send({})); }
+let refreshing = false; // a slow answer must not pile up more requests or draw over a newer state
+async function refresh() { if (refreshing || document.visibilityState !== "visible") return; refreshing = true; try { draw(await send({})); } finally { refreshing = false; } }
 setInterval(refresh, 2000);
 document.addEventListener("visibilitychange", refresh);
 $("jd").addEventListener("toggle", async () => {

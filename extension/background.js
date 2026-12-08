@@ -12,7 +12,7 @@ function ui(msg) {
     const id = ++uiSeq;
     uiPending.set(id, resolve);
     ws.send(JSON.stringify(Object.assign({ id }, msg)));
-    setTimeout(() => { if (uiPending.delete(id)) resolve({ offline: true }); }, 60000);
+    setTimeout(() => { if (uiPending.delete(id)) resolve({ offline: true }); }, 65000); // a Touch ID prompt on the server gives up after 60 s
   });
 }
 
@@ -78,7 +78,7 @@ api.runtime.onMessage.addListener((m, sender) => {
   if (m && m.ui && m.pill && sender.tab && sender.frameId === 0) {
     let host = "";
     try { host = new URL(sender.tab.url).hostname.toLowerCase(); } catch {}
-    return ui({ ui: String(m.ui), rule: m.rule, key: m.key, on: m.on, site: m.site, limit: m.limit, file: m.file, scope: m.scope, host, strict: true });
+    return ui({ ui: String(m.ui), agent: tabAgent.get(sender.tab.id), rule: m.rule, key: m.key, on: m.on, site: m.site, limit: m.limit, file: m.file, scope: m.scope, host, strict: true });
   }
   if (m && m.cmd === "field" && sender.tab && sender.frameId === 0) { // the field Claude types into: secret or not, its name
     fieldInfo.set(sender.tab.id, { secret: !!m.secret, name: String(m.name || "").slice(0, 60), t: Date.now() });
@@ -94,7 +94,14 @@ api.runtime.onMessage.addListener((m, sender) => {
   }
 });
 api.tabs.onUpdated.addListener((id, info) => { if (info.status === "loading" && info.url) frames.delete(id); });
-api.tabs.onRemoved.addListener((id) => frames.delete(id));
+api.tabs.onRemoved.addListener((id) => {
+  frames.delete(id);
+  // The working tab is gone: Claude does not move on to another tab by itself. Until the next task (or a tab it opens
+  // itself), calls on any other tab are refused; the pill simply goes away.
+  if (id === markTab) markTab = null;
+  for (const a of agents.values()) if (a.work === id) a.lost = true; // that agent's working tab is gone
+  tabAgent.delete(id);
+});
 
 // Vision drops text on very large screenshots (seen at 2636 px wide), so OCR gets the capture scaled down to a known-good width.
 // Boxes are normalised, so the scale does not affect the returned coordinates.
@@ -154,8 +161,16 @@ async function handleInner(method, p) {
     case "tab_info":
       return brief(await resolveTab(p));
     case "new_tab": {
-      const v = shownTab ? await api.tabs.get(shownTab.id).catch(() => null) : null; // the window where the countdown was
-      const t = await api.tabs.create({ url: p.url || "about:blank", active: true, ...(v ? { windowId: v.windowId } : {}) });
+      // Claude works in one Safari window of its own, apart from the person's windows: the first new tab opens it, every later
+      // new tab (of any agent) is a tab in it, and it is opened again if it was closed. One at a time, so two agents never open two windows.
+      const t = await (newTabQ = newTabQ.catch(() => {}).then(async () => {
+        if (agentWin != null && !(await api.windows.get(agentWin).catch(() => null))) agentWin = null;
+        if (agentWin == null) {
+          const w = await api.windows.create({ url: p.url || "about:blank", focused: true });
+          agentWin = w.id; return (w.tabs && w.tabs[0]) || (await api.tabs.query({ windowId: w.id }))[0];
+        }
+        return api.tabs.create({ url: p.url || "about:blank", active: true, windowId: agentWin });
+      }));
       try { await api.windows.update(t.windowId, { focused: true }); } catch {}
       if (p.url) await waitComplete(t.id);
       return brief(await api.tabs.get(t.id));
@@ -205,6 +220,7 @@ async function handleInner(method, p) {
     case "scroll":
     case "form_input":
     case "field_kind":
+    case "script_clicks":
     case "wait":
     case "console":
     case "eval_page":
@@ -357,12 +373,19 @@ const CAPTURES = new Set(["screenshot", "fullshot", "ocr", "screenshot_element"]
 // (the active tab), so it cannot run out unseen on a background tab. Enter starts now, Space holds it, Esc cancels and pauses.
 const GATED_META = new Set(["new_tab", "close_tab", "activate"]); // act without a page to mark, still behind the countdown
 let lastAny = 0, countdown = null, countdownOwed = false, endTimer = null;
+// One entry per agent (a separate MCP client; the server tags every call with __agent): the tab it works in and when it last
+// acted. Tabs and windows Claude opens are never closed by the extension: the person closes them.
+const agents = new Map();
+let agentWin = null, newTabQ = Promise.resolve(); // the one window Claude's tabs live in
+const tabAgent = new Map(); // tab id -> the agent that works in it (so the pill's Pause / Stop act on that agent only)
+const agentOf = (id) => { id = String(id || ""); if (!agents.has(id)) agents.set(id, { last: 0, work: null, lost: false, own: new Set() }); return agents.get(id); };
 // Every action: the piece of work goes on. A quiet minute after the last one it has ended: the pill goes away (whatever the mouse
 // is doing) instead of saying "Claude is working" on a page nobody touches any more.
-function touch() {
+function touch(agent) {
   lastAny = Date.now();
   clearTimeout(endTimer);
-  endTimer = setTimeout(() => { typedTexts = []; if (markTab) api.tabs.sendMessage(markTab, { method: "agent_mark", params: { end: true } }, { frameId: 0 }).catch(() => {}); }, IDLE_MS + 500);
+  agentOf(agent).last = lastAny;
+  endTimer = setTimeout(() => { typedTexts = []; for (const id of workTabs()) api.tabs.sendMessage(id, { method: "agent_mark", params: { end: true } }, { frameId: 0 }).catch(() => {}); }, IDLE_MS + 500);
 }
 // A page whose content script is gone (after the extension reloads, or a page that has none) may never answer: ask first, briefly.
 // Only a page on screen answers "pong" (content.js), so the countdown is never shown where nobody can see it.
@@ -385,33 +408,9 @@ async function visibleTab() {
     return best;
   } catch { return null; }
 }
-// safari_new_tab for a site that already has a tab: the person chooses on the pill (Enter: use it, N: a new one, Esc: neither).
-// No question when there is no such tab or nowhere to show it: a new tab, as before.
-let lastAnswer = null;
-async function askReuse(url) {
-  lastAnswer = null;
-  let host = "";
-  try { host = new URL(url).hostname; } catch { return null; }
-  const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
-  const open = (await api.tabs.query({})).filter((t) => t.url && hostOf(t.url) === host);
-  if (!open.length) return null;
-  const v = await visibleTab();
-  if (!v) return null;
-  const old = open.find((t) => t.id === v.id) || open.find((t) => t.windowId === v.windowId) || open[0];
-  const r = await Promise.race([api.tabs.sendMessage(v.id, { method: "agent_mark", params: { on: true, choice: { host } } }, { frameId: 0 }).catch(() => "gone"), sleep(35000).then(() => "timeout")]);
-  // How the question ended goes into the result, so a surprise ("I pressed Enter and got a new tab") can be traced.
-  lastAnswer = { new: "new tab (the person chose it)", timeout: "new tab (no answer in 30 s)", gone: "new tab (the page with the question reloaded or closed)" }[r] || null;
-  if (r === "cancel") throw new Error("The user declined: no tab was opened (Esc on the question whether to use the open " + host + " tab). Ask the user what to do.");
-  if (r !== "use") return null;
-  shownTab = null;
-  await api.tabs.update(old.id, { active: true });
-  try { await api.windows.update(old.windowId, { focused: true }); } catch {}
-  if (old.url !== url) { await api.tabs.update(old.id, { url }); await waitComplete(old.id); }
-  return { ...brief(await api.tabs.get(old.id)), reused: true, note: "The user chose the tab that was already open: tab " + old.id + ". Use this tabId; no new tab was opened." };
-}
 // target: the tab the call works on. At the start of a piece of work it is brought to the front (its window too), so the
 // person sees the work, and the countdown is shown there. Calls without a tab (new_tab…) show it on the page in front.
-async function gate(target) {
+async function gate(target, agent) {
   if (Date.now() - lastAny > IDLE_MS || countdownOwed) {
     if (!countdown) {
       countdown = (async () => {
@@ -440,7 +439,7 @@ async function gate(target) {
     if (verdict === "hold")
       throw new Error("Stopped by the user: the person held the countdown and did not start it. Nothing was done; ask the user before trying again.");
   }
-  touch();
+  touch(agent);
 }
 // Session recording: one snapshot of the tab Claude works on right after each action (Claude's own screenshots are reused),
 // sent to the server, which turns the steps into a replay video with captions. Nothing is captured between steps, and the
@@ -509,17 +508,22 @@ function recFrame(method, p, tabId, shot, delay = 0) {
 }
 // A page Claude's tab loads mid-work gets the pill at once, without waiting for the next action (no gap, no fade).
 let markTab = null;
+const workTabs = () => new Set([markTab, ...[...agents.values()].map((a) => a.work)].filter((x) => x != null)); // every agent's working tab carries its own pill
 api.tabs.onUpdated.addListener((id, info) => {
-  if (id !== markTab || info.status !== "complete" || Date.now() - lastAny > IDLE_MS) return;
+  if (!workTabs().has(id) || info.status !== "complete" || Date.now() - lastAny > IDLE_MS) return;
   api.tabs.sendMessage(id, { method: "agent_mark", params: { on: true, instant: true } }).catch(() => {});
 });
 async function handle(method, p) {
+  const ag = p && p.__agent;
   // A call found the pause (server): show the paused pill where the person looks, so they see why nothing happens.
   // The person stopped the task, or its pause ran out (server): the pill says so for a moment, then goes.
   if (method === "task_ended") {
-    clearTimeout(endTimer); typedTexts = [];
-    const v = markTab != null ? { id: markTab } : await visibleTab();
-    if (v) api.tabs.sendMessage(v.id, { method: "agent_mark", params: { end: true, note: p && p.why === "expired" ? "expired" : "stopped" } }, { frameId: 0 }).catch(() => {});
+    typedTexts = []; if (!(p && p.agent)) clearTimeout(endTimer);
+    // The working tab and the tab the person sees (Stop may come from a pill on another tab, or the working tab is closed).
+    // Stopped by the person: the pill simply goes away. A pause that ran out says so for a moment first.
+    const note = { method: "agent_mark", params: p && p.why === "expired" ? { end: true, note: "expired" } : { end: true } };
+    const v = await visibleTab();
+    for (const id of new Set([markTab, v && v.id, p && p.agent ? (agents.get(String(p.agent)) || {}).work : null].filter((x) => x != null))) api.tabs.sendMessage(id, note, { frameId: 0 }).catch(() => {});
     return true;
   }
   if (method === "show_paused") {
@@ -528,14 +532,14 @@ async function handle(method, p) {
     return true;
   }
   if (GATED_META.has(method)) {
-    await gate();
+    await gate(null, ag);
     let r;
     try {
-      r = (method === "new_tab" && p.url && await askReuse(p.url)) || await handleInner(method, p);
-      if (method === "new_tab" && lastAnswer && r && !r.reused) r = { ...r, question: lastAnswer };
+      r = await handleInner(method, p);
+      if (method === "new_tab" && r && r.id != null) (agentOf(ag).own.add(r.id), tabAgent.set(r.id, String(ag || "")), agentOf(ag).work = r.id, markTab = r.id, api.tabs.sendMessage(r.id, { method: "agent_mark", params: { on: true, instant: true } }).catch(() => {})); // Claude's own tab: usable after a closed one; its pill shows at once, in this agent's window
       return r;
     } finally {
-      touch();
+      touch(ag);
       const id = method === "new_tab" ? r && r.id : method === "activate" ? p.tabId : null;
       if (recording && id) setTimeout(() => recFrame(method, p, id, null, 400), 400);
     }
@@ -543,9 +547,13 @@ async function handle(method, p) {
   if (NO_MARK.has(method)) return handleInner(method, p);
   let t = null;
   try { t = await resolveTab(p); } catch {}
-  await gate(t);
+  const me = agentOf(ag);
+  if (me.lost && Date.now() - me.last > IDLE_MS) { me.lost = false; me.own.clear(); } // a new task: the start countdown asks
+  if (me.lost && !(t && me.own.has(t.id)))
+    throw new Error("The tab Claude was working in was closed. Claude does not switch to another tab on its own: open a new tab with safari_new_tab, or ask the user which tab to use.");
+  await gate(t, ag);
   const mark = (on) => (t ? api.tabs.sendMessage(t.id, { method: "agent_mark", params: { on, what: method } }).catch(() => {}) : Promise.resolve());
-  if (t) markTab = t.id;
+  if (t) { markTab = t.id; me.work = t.id; tabAgent.set(t.id, String(ag || "")); }
   const capture = CAPTURES.has(method);
   if (capture) { await mark(false); await sleep(60); } else mark(true);
   let r;
@@ -554,7 +562,7 @@ async function handle(method, p) {
     return r;
   } finally {
     if (capture) mark(true);
-    touch();
+    touch(ag);
     if (recording && t && REC_ACTS.has(method)) { // the page after the action, once the answer is on its way
       const shot = method === "screenshot" && r && r.dataUrl;
       setTimeout(() => recFrame(method, p, t.id, shot, shot ? 0 : 250), shot ? 0 : 250);

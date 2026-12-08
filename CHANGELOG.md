@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.1
+
+More actions need you, whoever asked for them.
+
+- **Touch ID (or Apple Watch, or the Mac password) every time** before Claude grants or revokes access (OAuth Authorize, Revoke access), deletes or deactivates an account, changes a password, 2FA, keys or e-mail, or presses a button the site warns cannot be undone; the question quotes the site's warning.
+- **Once per site for the task:** signing in in any way (e-mail and password, a code or magic link, a passkey, SSO, "Continue with Google/Apple/GitHub/Microsoft…", links to sign-in and OAuth pages), creating an account, and sending or publishing in your name (Submit, Post, Send, Comment, Reply).
+- **Warnings are read.** `safari_read_page` and `safari_snapshot` return the page's warnings about irreversible actions ("cannot be undone", "are you sure", dialogs) with a note telling the agent to explain them to you and get your explicit yes in the chat first.
+- **Scripts** (`safari_eval`, `safari_eval_page`) need Touch ID once per site for the task and are not allowed at all on bank and payment pages or in account, security and settings pages. The action log names the buttons a script pressed.
+- **A window of its own:** Claude works in one separate Safari window, apart from yours. Its first new tab opens the window, every later new tab (of any agent) is a tab in it, and it is opened again if you closed it. Your windows and tabs are never touched or resized. Pause and Stop on a tab's pill act on the agent that works in that tab only (the popup's Pause and Stop stay for everyone), and so do restoring the windows and the "working tab closed" state; every agent's working tab shows its own pill. Recording is still one switch for all agents.
+- **`safari_new_tab` always opens a new tab** in that window: Claude no longer reuses an open tab of the same site (the question is gone). Nothing Claude opens is closed automatically, not at the end of the task and not by Stop: you close the tabs.
+- Windows side by side now glide into place and back (about a third of a second), and jump instantly when macOS "Reduce motion" is on. They are put back whenever the task ends, and a window is only left alone if you moved it, not if its app resized it.
+- Windows are laid out once Claude's own window is open (its first new tab): Claude's window goes left, the Claude app right, and your own windows are never resized.
+- Windows left tiled by a session that was killed or restarted are put back by the next server that starts, or by any idle one after 90 s.
+- The server is now a small app, "Claude Safari Server", with the Claude in Safari icon (Accessibility and other system lists show it). The old path `claude-safari-server` stays as a link, so Claude Desktop's config keeps working.
+- **Updates no longer need a Claude Desktop restart:** a running server that finds its file replaced starts the new one in its own place when idle (same connection, a few seconds, `tools/list_changed` is sent). Claude Desktop only needs to be restarted once, for the first update that has this.
+- Masking no longer takes product part numbers (KF556C36BBEK2-32) for IBANs: an IBAN must pass the mod-97 check.
+- Popup: "Ask before" is now "Ask" (passwords and cards; payments, transfers and deletion).
+- If the tab Claude works in is closed, Claude does not move on to another tab by itself: calls are refused until it opens its own tab or a new task starts.
+- Stop on the pill works from any tab and the pill simply goes away; the pill's status text no longer shifts the buttons and fades between steps.
+- The toolbar popup no longer hangs when the extension does not answer: after 6 s it says so (restart Safari) instead of freezing, and the Turn on / Turn off button shows it is waiting.
+- The confirmation window closes by itself after an Apple Watch approval; the toolbar popup scrolls again.
+
 ## 1.2.0
 
 You stay in control, your data stays yours, and every session can be recorded.

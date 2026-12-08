@@ -158,6 +158,7 @@ func policyCheck(_ name: String, _ args: [String: Any], _ done: @escaping (Verdi
         switch name {
         case "safari_type", "safari_form_input": sensitiveCheck("field", args, done)
         case "safari_click" where (args["action"] as? String ?? "left") != "hover": sensitiveCheck("click", args, done)
+        case "safari_eval", "safari_eval_page": sensitiveCheck("script", args, done) // a script can press any button
         case "safari_key" where (args["key"] as? String ?? "").lowercased() == "enter": sensitiveCheck("key", args, done)
         default: done(.allow)
         }
@@ -175,7 +176,7 @@ var fieldApproved: [String: Double] = [:] // "host|kind" -> last use; an answer 
 func sensitiveCheck(_ act: String, _ args: [String: Any], _ done: @escaping (Verdict) -> Void) {
     let pol = loadPolicy().0
     if act == "field" && pol.confirmFields == "off" { return done(.allow) }
-    if act != "field" && !pol.confirmMoney { return done(.allow) }
+    if act != "field" && act != "script" && !pol.confirmMoney { return done(.allow) }
     var p: [String: Any] = ["act": act]
     for k in ["tabId", "ref", "frame", "x", "y"] { if let v = args[k] { p[k] = v } }
     call("field_kind", p) { res in
@@ -185,8 +186,8 @@ func sensitiveCheck(_ act: String, _ args: [String: Any], _ done: @escaping (Ver
             switch kind {
             case "secret": return act == "field"
             case "personal": return act == "field" && pol.confirmFields == "all"
-            case "money", "delete": return act != "field"
-            case "login": return act == "key" && risky
+            case "money", "delete", "access", "irreversible", "signin", "publish": return act == "click" || act == "key"
+            case "script": return act == "script"
             default: return false
             }
         }()
@@ -197,18 +198,35 @@ func sensitiveCheck(_ act: String, _ args: [String: Any], _ done: @escaping (Ver
         call("tab_info", tp) { r in
             let host: String = { if case .success(let tv) = r { return hostOf((tv as? [String: Any])?["url"] as? String) }; return "" }()
             let key = host + "|" + kind, now = Date().timeIntervalSince1970
-            let reusable = (kind == "secret" || kind == "personal") && !risky // money, deletion and bank pages: every time
+            // Once per site for the task: fields, signing in, publishing, scripts. Every time: money, deletion, access and
+            // account security, a button under an "irreversible" warning, anything on a bank or payment page.
+            let reusable = ["secret", "personal", "signin", "publish", "script"].contains(kind) && !risky
+            if kind == "script" {
+                // No scripts at all where a script could quietly do the most harm: bank and payment pages, account and security settings.
+                let path = (o["path"] as? String ?? "").lowercased()
+                if risky || path.range(of: #"/(settings|security|account|accounts|profile|billing|password|2fa|admin)(/|$)"#, options: .regularExpression) != nil {
+                    return done(.deny("Not done: scripts are not allowed on bank or payment pages or in account, security and settings pages. Use clicks (each sensitive one needs the person's Touch ID), or ask the user to do it themselves."))
+                }
+            }
             if reusable, let t = fieldApproved[key], now - t < TASK_QUIET { fieldApproved[key] = now; return done(.allow) }
             let ru = (ProcessInfo.processInfo.environment["CIS_LANG"] ?? (Locale.preferredLanguages.first ?? "en")).lowercased().hasPrefix("ru")
             let q = label.isEmpty ? "" : (ru ? " «\(label)»" : " “\(label)”")
-            let what: String
+            var what: String
             switch kind {
             case "secret": what = ru ? "ввести текст в поле\(q) (пароль, карта, код или номер документа)" : "type into the field\(q) (a password, card, code or ID number)"
             case "personal": what = ru ? "ввести текст в поле\(q) (личные данные)" : "type into the field\(q) (personal data)"
             case "money": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): оплата, заказ или перевод денег" : "press\(q.isEmpty ? " a button" : q): a payment, order or money transfer"
             case "delete": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): удаление" : "press\(q.isEmpty ? " a button" : q): a deletion"
+            case "access": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): доступ к аккаунту или его защита (разрешение, отзыв доступа, пароль, 2FA)" : "press\(q.isEmpty ? " a button" : q): account access or security (grant, revoke, password, 2FA)"
+            case "signin": what = ru ? "войти на сайт\(q.isEmpty ? "" : " (\(label))")" : "sign in to the site\(q.isEmpty ? "" : " (\(label))")"
+            case "publish": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): регистрация или отправка от вашего имени" : "press\(q.isEmpty ? " a button" : q): signing up or sending something in your name"
+            case "irreversible": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q) под предупреждением сайта" : "press\(q.isEmpty ? " a button" : q) under the site's warning"
+            case "script": what = ru ? "выполнить скрипт на странице (он может нажимать кнопки)" : "run a script on the page (it can press buttons)"
             default: what = ru ? "отправить форму входа" : "submit a sign-in form"
             }
+            // The site's own warning next to the button, without personal data, so the person reads what the site says.
+            let warning = redactText(String((o["warning"] as? String ?? "").prefix(200)), kinds: Set(ALL_KINDS))
+            if !warning.isEmpty { what += ru ? ". Сайт предупреждает: «\(warning)»" : ". The site warns: “\(warning)”" }
             func askOwnerFor() {
                 // Only a person can answer: Touch ID, or the macOS password where there is no sensor. No clickable dialog, and no
                 // answer at all (locked screen, no session) means no.
@@ -218,7 +236,7 @@ func sensitiveCheck(_ act: String, _ args: [String: Any], _ done: @escaping (Ver
                         if reusable { fieldApproved[key] = Date().timeIntervalSince1970 }
                         return done(.allow)
                     }
-                    done(.deny("Not done: the person at this Mac did not approve this with Touch ID or the Mac password (\(kind == "secret" || kind == "personal" ? "typing into a sensitive field" : kind == "login" ? "a sign-in on a bank or payment site" : kind == "delete" ? "a deletion" : "a payment, order or money transfer")). Ask the user to do it themselves."))
+                    done(.deny("Not done: the person at this Mac did not approve this with Touch ID or the Mac password (\(["secret": "typing into a sensitive field", "personal": "typing into a sensitive field", "delete": "a deletion", "access": "account access or security", "signin": "signing in", "publish": "signing up or sending something in the user's name", "irreversible": "an action the site warns cannot be undone", "script": "running a script on the page", "money": "a payment, order or money transfer"][kind] ?? "a sensitive action")). Ask the user to do it themselves."))
                 } }
             }
             // A password, card or code field: the person may fill it themselves (Safari's suggested password, their own, a saved

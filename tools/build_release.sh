@@ -18,8 +18,27 @@ cp -R "$APP" "$COMMON/Claude in Safari.app"
 
 # MCP server: one universal Swift binary, no Node.js needed
 for a in arm64 x86_64; do swiftc -O -swift-version 5 -target "$a-apple-macos12.0" -o "build-release/server-$a" swift-server/main.swift swift-server/Tools.swift swift-server/Policy.swift swift-server/Extras.swift swift-server/Update.swift swift-server/Privacy.swift swift-server/Owner.swift swift-server/Status.swift swift-server/Ui.swift swift-server/Journal.swift swift-server/Recorder.swift swift-server/Share.swift swift-server/Windows.swift; done
-lipo -create build-release/server-arm64 build-release/server-x86_64 -output "$COMMON/Claude Safari Server/claude-safari-server"
-codesign --force -s - "$COMMON/Claude Safari Server/claude-safari-server"
+# The server sits in a small app bundle with the Claude in Safari icon (system lists such as Accessibility show that icon); the old path
+# "Claude Safari Server/claude-safari-server" is a link to the binary inside it, so configs and instructions keep working.
+SB="$COMMON/Claude Safari Server/Claude Safari Server.app"; mkdir -p "$SB/Contents/MacOS" "$SB/Contents/Resources"
+lipo -create build-release/server-arm64 build-release/server-x86_64 -output "$SB/Contents/MacOS/claude-safari-server"
+cp "$APP/Contents/Resources/AppIcon.icns" "$SB/Contents/Resources/"
+V="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+cat > "$SB/Contents/Info.plist" <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.claudeinsafari.server</string>
+<key>CFBundleName</key><string>Claude Safari Server</string>
+<key>CFBundleExecutable</key><string>claude-safari-server</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$V</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+P
+codesign --force -s - -i local.claudeinsafari.server "$SB"
+ln -s "Claude Safari Server.app/Contents/MacOS/claude-safari-server" "$COMMON/Claude Safari Server/claude-safari-server"
 
 python3 tools/gen_wizard.py >/dev/null
 DMGBUILD="$(command -v dmgbuild || ls -t "$HOME"/Library/Python/*/bin/dmgbuild 2>/dev/null | head -1)"

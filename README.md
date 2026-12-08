@@ -19,6 +19,7 @@ A Safari extension plus a local MCP server. Claude sees your tabs, reads pages, 
 ## What is different
 
 - **Your real Safari.** Your tabs and sessions; everything stays on `127.0.0.1`.
+- **A window of its own.** Claude works in a separate Safari window, apart from yours: its first new tab opens the window, every later new tab (of any agent) is a tab in it, and it is opened again if you close it. Your own windows and tabs are never touched or resized, and nothing Claude opens is closed for you. Pause and Stop on the page affect only the agent that works in that tab; the popup's switches stay for everyone.
 - **Touch ID guards what matters.** Typing into password, card or code fields, and clicks that pay, order, transfer or delete, need your fingerprint. No answer means no, whoever asked: a chat, a web page or a recording. You can type your own password so Claude never sees it.
 - **Personal data masked on your Mac.** On sites you pick, e-mails, phones, cards, IBANs, addresses and names are hidden in text and painted over on screenshots before Claude sees them. Password values are always hidden.
 - **Control on the page.** A 5-second countdown, Pause and Stop, and a toolbar popup with settings and the action log.

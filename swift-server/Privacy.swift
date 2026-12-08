@@ -25,13 +25,26 @@ private func luhn(_ s: String) -> Bool {
     return sum % 10 == 0
 }
 
+/// IBAN check (ISO 13616): 15-34 characters, move the first four to the end, letters become 10..35, the number mod 97 is 1.
+/// Without it part numbers such as KF556C36BBEK2-32 looked like IBANs.
+private func ibanValid(_ s: String) -> Bool {
+    let c = s.filter { $0 != " " }
+    guard c.count >= 15 && c.count <= 34 else { return false }
+    var r = 0
+    for ch in c.dropFirst(4) + c.prefix(4) {
+        guard let v = ch.hexDigitValue ?? (ch.isLetter ? Int(ch.asciiValue ?? 0) - 55 : nil), ch.isASCII else { return false }
+        r = (v > 9 ? r * 100 + v : r * 10 + v) % 97
+    }
+    return r == 1
+}
+
 /// Ranges of personal data in s, with their kind. Overlaps are resolved by the caller (first wins).
 func findPersonal(_ s: String, kinds: Set<String>) -> [(NSRange, String)] {
     let ns = s as NSString, all = NSRange(location: 0, length: ns.length)
     var out: [(NSRange, String)] = []
     if kinds.contains("email") { out += emailRE.matches(in: s, range: all).map { ($0.range, "email") } }
     if kinds.contains("card") { out += cardRE.matches(in: s, range: all).filter { luhn(ns.substring(with: $0.range)) }.map { ($0.range, "card") } }
-    if kinds.contains("iban") { out += ibanRE.matches(in: s, range: all).map { ($0.range, "iban") } }
+    if kinds.contains("iban") { out += ibanRE.matches(in: s, range: all).filter { ibanValid(ns.substring(with: $0.range)) }.map { ($0.range, "iban") } }
     if kinds.contains("phone") || kinds.contains("address") {
         for m in detector.matches(in: s, range: all) {
             if m.resultType == .phoneNumber, kinds.contains("phone"), ns.substring(with: m.range).filter(\.isNumber).count >= 7 { out.append((m.range, "phone")) }

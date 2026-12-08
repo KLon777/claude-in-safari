@@ -6,10 +6,11 @@ import Network
 import CryptoKit
 import Security
 
-let SERVER_VERSION = "1.2.0"
+let SERVER_VERSION = "1.2.1"
 let port = UInt16(ProcessInfo.processInfo.environment["SAFARI_CLAUDE_PORT"] ?? "") ?? 18765
 let NOT_CONNECTED = "Safari extension is not connected. Open Safari and enable 'Claude for Safari' (Safari > Settings > Extensions)."
 let Q = DispatchQueue(label: "claude-safari-server")
+let agentID = String(ProcessInfo.processInfo.processIdentifier)
 func log(_ s: String) { FileHandle.standardError.write(Data(("[safari-claude] " + s + "\n").utf8)) }
 let home = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory())
 func jsonData(_ o: Any, pretty: Bool = false) -> Data {
@@ -210,11 +211,13 @@ func receive(_ p: Peer) {
     }
 }
 
+var hubListener: NWListener? = nil
 func startHub() {
     let params = NWParameters.tcp
     params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
     let l: NWListener
     do { l = try NWListener(using: params) } catch { log("cannot listen: \(error)"); return joinHub() }
+    hubListener = l
     l.stateUpdateHandler = { s in
         switch s {
         case .ready: mode = "hub"; log("hub listening on 127.0.0.1:\(port)"); writeStatus(force: true)
@@ -270,7 +273,10 @@ func call(_ method: String, _ params: Any, timeout: Double = 45, _ done: @escapi
             seq += 1; let id = seq
             pending[id] = done
             Q.asyncAfter(deadline: .now() + timeout) { if let k = pending.removeValue(forKey: id) { k(.failure(MsgError(message: "Timed out: " + method))) } }
-            let msg: [String: Any] = ["id": id, "method": method, "params": params]
+            // Which agent (this process = one MCP client) the call is from: the extension keeps one window and one set of tabs per agent.
+            var tagged = params
+            if var d = params as? [String: Any] { d["__agent"] = agentID; tagged = d }
+            let msg: [String: Any] = ["id": id, "method": method, "params": tagged]
             if isHub { ext!.sendJSON(msg) } else { hubTask!.send(.string(String(decoding: jsonData(msg), as: UTF8.self))) { _ in } }
         }
     }
@@ -299,24 +305,25 @@ func handle(_ line: String) {
     let params = o["params"] as? [String: Any] ?? [:]
     switch method {
     case "initialize":
-        reply(id, result: ["protocolVersion": params["protocolVersion"] as? String ?? "2025-03-26", "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "Claude in Safari", "version": SERVER_VERSION]])
+        reply(id, result: ["protocolVersion": params["protocolVersion"] as? String ?? "2025-03-26", "capabilities": ["tools": ["listChanged": true]], "serverInfo": ["name": "Claude in Safari", "version": SERVER_VERSION]])
     case "ping": reply(id)
     case "tools/list": reply(id, result: ["tools": tools])
     case "tools/call":
         let name = params["name"] as? String ?? ""
         guard let m = methodFor[name] else { return reply(id, result: textResult("Unknown tool: " + name, error: true)) }
-        let jargs = params["arguments"] as? [String: Any] ?? [:]
+        var jargs = params["arguments"] as? [String: Any] ?? [:]
         // Every answer to a tool call also goes into the action journal (Journal.swift).
         let t0 = Date()
+        inflight += 1
         // The call's token goes to the extension with the call and comes back with its recording frame, so the journal entry
         // points to exactly its own step (times alone mix up calls a few milliseconds apart).
         let tok = String(UUID().uuidString.prefix(8))
-        func fin(_ r: [String: Any]) { reply(id, result: r); journalTool(name, jargs, r, ms: Int(Date().timeIntervalSince(t0) * 1000), step: tok) }
-        if Date().timeIntervalSince1970 - (lastCallAt ?? 0) > 60 { tileWindowsIfWanted() } // a new piece of work
+        func fin(_ r: [String: Any]) { inflight -= 1; if name == "safari_new_tab", r["isError"] as? Bool != true { tileNow() }; reply(id, result: r); journalTool(name, jargs, r, ms: Int(Date().timeIntervalSince(t0) * 1000), step: tok) }
+        if Date().timeIntervalSince1970 - (lastCallAt ?? 0) > 60 { markTilePending() } // a new piece of work: the windows are laid out once Claude's own window is open (its first new tab), never over the person's windows
         lastCallAt = Date().timeIntervalSince1970
         // Paused: the pill shows it on the page the person sees, and the call waits up to 30 s for them to resume.
         if isStopped() {
-            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: pausedURL.path) // still this task
+            if let u = activePausedURL(agentID) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) } // still this task
             return fin(textResult(STOPPED_MESSAGE, error: true))
         }
         if isPaused() { return waitResume { ok in ok ? proceed() : fin(textResult(isStopped() ? STOPPED_MESSAGE : PAUSED_MESSAGE, error: true)) } }
@@ -336,6 +343,24 @@ func handle(_ line: String) {
               guard case .success(var a) = prepared else { if case .failure(let e) = prepared { fin(textResult(e.message, error: true)) }; return }
               a["__step"] = tok
               call(m, a, timeout: m == "fullshot" ? 120 : 45) { res in
+                switch res {
+                case .failure(let e): fin(textResult((e as? MsgError)?.message ?? "\(e)", error: true))
+                case .success(let raw):
+                  if name == "safari_eval" || name == "safari_eval_page", jargs["__clicked"] == nil {
+                    // What the script pressed goes to the action log (names only, no values).
+                    var cp: [String: Any] = ["since": Int(t0.timeIntervalSince1970 * 1000) - 50]
+                    if let t = args["tabId"] { cp["tabId"] = t }
+                    call("script_clicks", cp, timeout: 3) { cr in
+                        if case .success(let cv) = cr, let names = (cv as? [String: Any])?["names"] as? [String], !names.isEmpty { jargs["__clicked"] = names }
+                        else { jargs["__clicked"] = [String]() }
+                        finishCall(.success(raw))
+                    }
+                    return
+                  }
+                  finishCall(.success(raw))
+                }
+              }
+              func finishCall(_ res: Result<Any, Error>) {
                 switch res {
                 case .failure(let e): fin(textResult((e as? MsgError)?.message ?? "\(e)", error: true))
                 case .success(let raw):
@@ -368,13 +393,29 @@ func handle(_ line: String) {
     }
 }
 
+// An update replaces the server file while Claude Desktop keeps this process (and its old code) running. When the file has changed and
+// nothing is in flight, the process starts the new file in its place: the same stdin/stdout, so Claude Desktop does not need a restart.
+// It then tells the client that the tool list may have changed.
+var inflight = 0
+let exePath = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().path // the old path may be a link into the server app bundle
+func exeStamp() -> String { (try? FileManager.default.attributesOfItem(atPath: exePath)).map { "\($0[.systemFileNumber] ?? 0) \(($0[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0) \($0[.size] ?? 0)" } ?? "" }
+let exeStart = exeStamp()
+func selfUpdateTick() {
+    guard !exeStart.isEmpty, exeStamp() != exeStart, inflight == 0, Date().timeIntervalSince1970 - (lastCallAt ?? 0) > 5 else { return }
+    hubListener?.cancel(); usleep(300_000)
+    var args = CommandLine.arguments; if !args.contains("--resumed") { args.append("--resumed") }
+    var cargs: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
+    execv(exePath, &cargs)
+    log("restart into the new server file failed")
+}
+if CommandLine.arguments.contains("--resumed") { print(String(decoding: jsonData(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]), as: UTF8.self)); fflush(stdout) }
 startHub()
 scheduleUpdateCheck()
 Q.async { journalPrune(); recPrune() }
 // Session recording: close a session after 5 quiet minutes, keep the extension's switch in step.
 let recTimer = DispatchSource.makeTimerSource(queue: Q)
 recTimer.schedule(deadline: .now() + 5, repeating: 5)
-recTimer.setEventHandler { recTick(); pauseTick(); windowsTick() }
+recTimer.setEventHandler { recTick(); pauseTick(); windowsTick(); selfUpdateTick() }
 recTimer.resume()
 Thread {
     while let line = readLine(strippingNewline: true) { Q.async { handle(line) } }

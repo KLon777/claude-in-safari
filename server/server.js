@@ -143,13 +143,13 @@ const run = (method) => async (args) => {
   catch (e) { return { isError: true, ...text(e.message) }; }
 };
 
-const server = new McpServer({ name: "Claude in Safari", version: "1.2.0" });
+const server = new McpServer({ name: "Claude in Safari", version: "1.2.1" });
 const frame = z.number().optional().describe("Frame id from safari_frames; omit for the top page (child frames are separate documents, so refs and queries apply to one frame at a time)");
 const tabId = z.number().optional().describe("Tab id from safari_tabs; defaults to the active tab");
 
 server.tool("safari_tabs", "List all open Safari tabs (id, title, url).", {}, run("tabs"));
 server.tool("safari_frames", "List the iframes of a tab that have a content script (frameId, url), including cross-origin ones. Pass a frameId as frame to read_page/click/type/get_text/eval_page etc. to work inside that frame.", { tabId }, run("frames"));
-server.tool("safari_new_tab", "Open a new Safari tab, optionally at a URL. If a tab with that site is already open, the person may choose to use it instead: the result then has reused: true and that tab's id (use it as tabId).", { url: z.string().optional() }, run("new_tab"));
+server.tool("safari_new_tab", "Always opens a new Safari tab (optionally at a URL); an open tab of the same site is never reused. Tabs and windows are never closed automatically: the user closes them.", { url: z.string().optional() }, run("new_tab"));
 server.tool("safari_close_tab", "Close a Safari tab.", { tabId: z.number() }, run("close_tab"));
 server.tool("safari_activate_tab", "Bring a tab to the front.", { tabId: z.number() }, run("activate"));
 server.tool(

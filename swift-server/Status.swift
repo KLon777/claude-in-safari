@@ -9,41 +9,56 @@ let statusURL = home.appendingPathComponent(".claude-in-safari/status.json")
 var lastCallAt: Double? = nil
 var lastStatusWrite = 0.0
 
-func isPaused() -> Bool { FileManager.default.fileExists(atPath: pausedURL.path) }
+/// Pause files. `paused` is for everyone (the popup, --pause); `paused.<agent>` is one agent's own (the pill's pause and Stop on the tab
+/// that agent works in). A call is refused if either exists for its agent; a nil agent (the popup) sees only the shared one.
+func agentPausedURL(_ agent: String) -> URL { home.appendingPathComponent(".claude-in-safari/paused." + agent) }
+func activePausedURL(_ agent: String?) -> URL? {
+    let fm = FileManager.default
+    if fm.fileExists(atPath: pausedURL.path) { return pausedURL }
+    if let a = agent, fm.fileExists(atPath: agentPausedURL(a).path) { return agentPausedURL(a) }
+    return nil
+}
+func removeAllPauses() { // the popup's Resume: everyone's
+    let fm = FileManager.default, dir = pausedURL.deletingLastPathComponent()
+    try? fm.removeItem(at: pausedURL)
+    for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where f.hasPrefix("paused.") { try? fm.removeItem(at: dir.appendingPathComponent(f)) }
+}
+func isPaused(_ agent: String? = agentID) -> Bool { activePausedURL(agent) != nil }
 // Two kinds of pause, one file. "session" (the pill, Space): for this piece of work only; it ends by itself after 5 minutes in
 // which no tool call came (a call refused while paused counts as one). Empty (the popup's "Pause for everyone", --pause, Esc):
 // stays until resumed.
 // A third content, "stop" (the pill's or popup's Stop): the task is over. Its calls are refused at once, and the file goes away
 // after a quiet minute, so the next task starts normally.
-func pauseKind() -> String? {
-    guard isPaused() else { return nil }
-    let s = (try? String(contentsOf: pausedURL, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    return s.isEmpty ? "all" : s
+func pauseKind(_ agent: String? = agentID) -> String? {
+    guard let u = activePausedURL(agent) else { return nil }
+    let s = (try? String(contentsOf: u, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return s.isEmpty ? (u == pausedURL ? "all" : "session") : s
 }
-func pauseSession() -> Bool { pauseKind() == "session" }
-func isStopped() -> Bool { pauseKind() == "stop" }
+func pauseSession(_ agent: String? = agentID) -> Bool { pauseKind(agent) == "session" }
+func isStopped(_ agent: String? = agentID) -> Bool { pauseKind(agent) == "stop" }
 let TASK_QUIET = 60.0 // the same quiet minute after which the pill goes away
 /// Stop: ends the task now. Its waiting and later calls are refused, the recording is closed, windows go back, the pill says so.
-func stopTask(_ why: String) {
-    if pauseKind() == "all" { return } // a pause for everyone stays as it is
+/// agent: the one whose task it is (the pill on its tab); nil = everyone's (the popup's Stop).
+func stopTask(_ why: String, agent: String? = agentID) {
+    if pauseKind(agent) == "all" { return } // a pause for everyone stays as it is
     try? FileManager.default.createDirectory(at: pausedURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    FileManager.default.createFile(atPath: pausedURL.path, contents: Data("stop".utf8), attributes: [.posixPermissions: 0o600])
+    FileManager.default.createFile(atPath: (agent.map(agentPausedURL) ?? pausedURL).path, contents: Data("stop".utf8), attributes: [.posixPermissions: 0o600])
     writeStatus(force: true); journalEvent(why == "expired" ? "pause ended: task stopped" : "stop", host: "")
     recEndNow()
-    FileManager.default.createFile(atPath: windowsBackURL.path, contents: Data(), attributes: [.posixPermissions: 0o600])
-    call("task_ended", ["why": why], timeout: 3) { _ in }
+    FileManager.default.createFile(atPath: windowsBackURL(agent).path, contents: Data(), attributes: [.posixPermissions: 0o600])
+    call("task_ended", ["why": why, "agent": agent.map { $0 as Any } ?? NSNull()], timeout: 3) { _ in }
 }
 func pauseTick() {
-    guard let k = pauseKind(), k != "all", let m = (try? FileManager.default.attributesOfItem(atPath: pausedURL.path))?[.modificationDate] as? Date,
+    guard let u = activePausedURL(agentID), let k = pauseKind(), k != "all", let m = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date,
           Date().timeIntervalSince(m) > TASK_QUIET else { return }
     // A task pause nobody resumed within the quiet minute: the task is stopped (said on the pill), never silently resumed.
     if k == "session" { return stopTask("expired") }
-    try? FileManager.default.removeItem(at: pausedURL); writeStatus(force: true)
+    try? FileManager.default.removeItem(at: u); writeStatus(force: true)
 }
 let PAUSE_WAIT = Int(ProcessInfo.processInfo.environment["CIS_PAUSE_WAIT"] ?? "") ?? 30 // seconds; tests make it short
 /// A call that finds the pause: shows the paused pill, then waits up to 30 s for the person to resume.
 func waitResume(_ done: @escaping (Bool) -> Void) {
-    try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: pausedURL.path) // the session goes on
+    if let u = activePausedURL(agentID) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) } // the session goes on
     writeStatus()
     call("show_paused", [String: Any](), timeout: 3) { _ in }
     var n = 0

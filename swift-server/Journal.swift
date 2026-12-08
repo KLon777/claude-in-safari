@@ -28,7 +28,9 @@ func journalDetail(_ name: String, _ a: [String: Any]) -> String {
         if let r = a["ref"] as? String { return act + " " + cut(r, 20) }
         if let x = a["x"] as? Double, let y = a["y"] as? Double { return act + " \(Int(x)),\(Int(y))" }
         return act
-    case "safari_eval", "safari_eval_page": return "code, " + chars(a["code"] as? String ?? "")
+    case "safari_eval", "safari_eval_page":
+        let clicked = (a["__clicked"] as? [String] ?? []).map { "«" + cut($0, 40) + "»" }
+        return "code, " + chars(a["code"] as? String ?? "") + (clicked.isEmpty ? "" : "; pressed " + clicked.joined(separator: ", "))
     case "safari_history": return a["direction"] as? String ?? ""
     case "safari_scroll":
         if let r = a["ref"] as? String { return "to " + cut(r, 20) }

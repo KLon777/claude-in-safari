@@ -108,6 +108,16 @@
   }
 
   // A name for the recording's caption that never carries what was typed: no field values.
+  // Clicks and form submits made by a script (not by the person or real input): the server writes their names to the
+  // action log after safari_eval / safari_eval_page, so a script's button presses are visible there.
+  const scriptClicks = [];
+  const noteScript = (e) => {
+    if (e.isTrusted) return;
+    try { scriptClicks.push({ t: Date.now(), n: (e.type === "submit" ? "form: " : "") + stepName(e.target) }); } catch (x) {}
+    if (scriptClicks.length > 20) scriptClicks.shift();
+  };
+  document.addEventListener("click", noteScript, true);
+  document.addEventListener("submit", noteScript, true);
   function stepName(el) {
     const f = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable;
     const lab = f && el.labels && el.labels[0] ? el.labels[0].innerText : "";
@@ -597,6 +607,8 @@
   }
   const PILL_CSS =
     ".p{pointer-events:auto}" +
+    // The status text has a fixed width: a new step never pushes the buttons around (or under the pointer), it fades in.
+    ".p .tx{display:inline-block;width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}" +
     ".p b{font-weight:500;font-variant-numeric:tabular-nums}" +
     ".p button{all:unset;cursor:pointer;font:500 12px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:5px 9px;border-radius:999px;background:rgba(0,0,0,.07);color:inherit}" +
     ".p button:hover{background:rgba(0,0,0,.13)}" +
@@ -648,6 +660,8 @@
     if (!ui) return;
     const off = !st || st.offline;
     ui.nb.style.display = ch ? "" : "none"; ui.t.title = "";
+    // A question is read in full (it may wrap); the work status keeps its fixed one-line width.
+    ui.t.style.whiteSpace = ch ? "normal" : ""; ui.t.style.width = ch ? "auto" : ""; ui.t.style.maxWidth = ch ? "340px" : "";
     if (ch && ch.fill) {
       if (ch.self) { ui.t.textContent = ch.empty ? PT.fillEmpty : PT.fillNow(ch.fill.name); pbSet("pl", PT.fillDone, "pb go"); ui.nb.style.display = "none"; }
       else { ui.t.textContent = PT.fillQ(ch.fill.name); pbSet("pl", PT.fillSelf, "pb go"); ui.nb.textContent = PT.fillClaude; }
@@ -823,7 +837,10 @@
       const h = document.createElement("div"); h.className = "h";
       const pill = document.createElement("div"); pill.className = "p";
       const dots = document.createElement("span"); dots.className = "d"; dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
-      const t = document.createElement("span");
+      const t = document.createElement("span"); t.className = "tx";
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        new MutationObserver(() => { try { t.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }); } catch (e) {} })
+          .observe(t, { childList: true, characterData: true, subtree: true });
       const rd = document.createElement("i"); rd.className = "rd";
       const pb = document.createElement("button"), mb = document.createElement("button"); mb.textContent = "▾";
       const nb = document.createElement("button"); nb.className = "pb"; nb.style.display = "none";
@@ -930,10 +947,35 @@
   function actionKind(t) {
     const s = String(t || "").toLowerCase();
     if (/\b(pay|pay now|buy|buy now|purchase|checkout|check out|place order|order now|confirm order|confirm payment|submit payment|send money|send payment|transfer|withdraw|top ?up|donate|subscribe now|complete purchase)\b|оплат|купить|покупк|оформить|заказать|подтвердить заказ|подтвердить оплат|подтвердить платеж|подтвердить платёж|перевест|перевод|отправить деньги|отправить перевод|снять|пополнить|пожертв/.test(s)) return "money";
+    // Access and account security: OAuth grants and revokes, password, 2FA, keys, e-mail changes (every time).
+    if (/\b(authori[sz]e|grant( access)?|allow access|revoke|disconnect|remove access|deauthori[sz]e|change password|update password|reset password|new password|two[- ]factor|2fa|security key|passkey|recovery codes?|change e-?mail|update e-?mail|transfer ownership|make owner)\b|авториз|разрешить доступ|предоставить доступ|отозвать|отключить доступ|сменить пароль|изменить пароль|новый пароль|сбросить пароль|двухфактор|ключ безопасности|ключ доступа|коды восстановления|сменить (почту|e-?mail)/.test(s)) return "access";
     if (/\b(delete|remove account|close account|deactivate|erase|wipe)\b|удалить|удаление|закрыть сч[её]т|деактив/.test(s)) return "delete";
+    // Signing in, any way: e-mail and password, a code or magic link, a passkey, SSO, Google, Apple, GitHub, Microsoft... (once per site for the task).
+    if (/\b(sign ?in|log ?in|signin|login|continue with|sign in with|log in with|connect with|use (a )?passkey|send (me )?(a )?(magic )?(link|code)|email me a (link|code)|verify|sso|single sign-on)\b|войти|вход|продолжить (с|через)|войти (через|с)|получить код|отправить код|выслать код|ссылк[уа] для входа|подтвердить вход/.test(s)) return "signin";
+    // Acting in the person's name: an account, or anything published or sent (once per site for the task).
+    if (/\b(sign ?up|create (an |your |new )?account|register|join( now)?|submit|post|publish|send|comment|reply|tweet|share|invite|save changes|update profile)\b|зарегистр|регистрац|создать (аккаунт|учётную|учетную|профиль)|отправить|опубликовать|разместить|комментир|ответить|поделиться|пригласить|сохранить изменения/.test(s)) return "publish";
     return "";
   }
   // A bank or payment page: a sign-in or payment form with a password or card field on a page that talks about banking.
+  const WARN_RE = /cannot be undone|can't be undone|can not be undone|irreversibl|permanently|this will (delete|remove|revoke|disable|erase)|are you sure|can't be recovered|cannot be recovered|will lose access|необратим|безвозвратн|нельзя (будет )?отменить|невозможно отменить|вы уверены|будет удал[её]н|будут удалены|навсегда/i;
+  // Visible warnings about irreversible actions (dialogs first, then danger zones and forms), for read_page and snapshot:
+  // the agent is told to read them out to the person and get an explicit yes in the chat before pressing anything.
+  function pageWarnings() {
+    const out = [];
+    for (const b of document.querySelectorAll("[role=dialog], [role=alertdialog], [aria-modal=true], dialog[open], form, section")) {
+      if (out.length >= 3 || !b.getClientRects().length) continue;
+      const t = (b.innerText || "").replace(/\s+/g, " ").slice(0, 1500), m = t.match(WARN_RE);
+      if (!m) continue;
+      const at = m.index || 0, st = Math.max(t.lastIndexOf(". ", at) + 1, at - 120), w = t.slice(st, st + 200).trim();
+      if (!out.includes(w)) out.push(w);
+    }
+    return out;
+  }
+  function withWarnings(r) {
+    const w = pageWarnings();
+    if (w.length) { r.warnings = w; r.warningNote = "This page warns about an action that cannot be undone. Read the warning, explain it to the user and get their explicit yes in the chat before pressing anything; the server will also ask for Touch ID."; }
+    return r;
+  }
   function riskyPage() {
     const h = location.hostname;
     if (/(^|\.)(paypal|stripe|wise|revolut|sberbank|tinkoff|tbank|vtb|alfabank|raiffeisen|chase|wellsfargo|bankofamerica|citi|hsbc|barclays|santander|ing|n26|monzo|payoneer|venmo|cash\.app|zelle|westernunion|moneygram)\./i.test(h + ".") || /bank|банк/i.test(h)) return true;
@@ -989,13 +1031,14 @@
     if (window !== window.top && !p.__frame) return;
     try {
       switch (msg.method) {
-        case "read_page": return Promise.resolve({ url: location.href, title: document.title, tree: readPage(p.filter, p.query) });
+        case "read_page": return Promise.resolve(withWarnings({ url: location.href, title: document.title, tree: readPage(p.filter, p.query) }));
         case "get_text": return Promise.resolve({ url: location.href, title: document.title, text: pageText() });
         case "click": return Promise.resolve(click(p));
         case "type": return Promise.resolve(type(p));
         case "key": return Promise.resolve(key(p));
         case "scroll": return Promise.resolve(scroll(p));
         case "form_input": return Promise.resolve(formInput(p));
+        case "script_clicks": return Promise.resolve({ names: scriptClicks.filter((c) => c.t >= (p.since || 0)).map((c) => c.n).slice(-8) });
         case "field_kind": { // what a type/form_input/click/Enter would touch, so the server can ask the person first
           let el = null;
           try {
@@ -1004,15 +1047,30 @@
             else el = document.activeElement;
           } catch (e) {}
           const r = { kind: "", name: "", risky: riskyPage() };
+          if (p.act === "script") { r.kind = "script"; r.path = location.pathname; return Promise.resolve(r); }
           if (!el) return Promise.resolve(r);
           if (p.act === "click" || p.act === "key") {
             // The control a click (or Enter in a form) sets off: its text, value, aria-label and title.
             let c = el.closest ? el.closest("button, a, [role=button], input[type=submit], input[type=button], input[type=image]") || el : el;
             if (p.act === "key") c = el.form ? el.form.querySelector("button[type=submit], button:not([type]), input[type=submit]") || el : el;
-            const n = [c.innerText || c.textContent, c.value, c.getAttribute && c.getAttribute("aria-label"), c.getAttribute && c.getAttribute("title")].filter((x) => typeof x === "string").join(" ").replace(/\s+/g, " ").trim().slice(0, 80);
+            const img = c.querySelector ? c.querySelector("img[alt], svg[aria-label]") : null;
+            const n = [c.innerText || c.textContent, c.value, c.getAttribute && c.getAttribute("aria-label"), c.getAttribute && c.getAttribute("title"), c.alt, img && (img.getAttribute("alt") || img.getAttribute("aria-label"))].filter((x) => typeof x === "string").join(" ").replace(/\s+/g, " ").trim().slice(0, 80);
+            // A link to a sign-in or OAuth page counts as signing in whatever its text (a provider logo, "Continue").
+            const href = (c.href || (c.form && c.form.action) || "").toString();
             r.name = n.slice(0, 40);
             r.kind = actionKind(n);
-            if (!r.kind && p.act === "key" && el.form && Array.from(el.form.elements).some((f) => f.value && fieldKind(f) === "secret")) r.kind = "login";
+            if (!r.kind && /\/(log-?in|sign-?in|oauth2?|authori[sz]e|sso|saml|auth)(\/|\?|$)|accounts\.google\.com|appleid\.apple\.com|github\.com\/login|login\.microsoftonline\.com|facebook\.com\/dialog\/oauth/i.test(href)) r.kind = "signin";
+            // A warning around the button (a dialog, or the form/section it sits in): "cannot be undone", "are you sure"...
+            // Pressing it then needs the person every time, and the question quotes the warning.
+            const box = c.closest && c.closest("[role=dialog], [role=alertdialog], [aria-modal=true], dialog, form, section");
+            const bt = box ? (box.innerText || "").replace(/\s+/g, " ").slice(0, 1500) : "";
+            const mm = bt.match(WARN_RE);
+            if (mm) {
+              const at = mm.index || 0, st = Math.max(bt.lastIndexOf(". ", at) + 1, at - 120);
+              r.warning = bt.slice(st, st + 200).trim();
+              if (!["money", "access", "delete"].includes(r.kind)) r.kind = "irreversible";
+            }
+            if (!r.kind && p.act === "key" && el.form && Array.from(el.form.elements).some((f) => f.value && fieldKind(f) === "secret")) r.kind = "signin";
             return Promise.resolve(r);
           }
           r.kind = fieldKind(el);
@@ -1024,7 +1082,7 @@
         case "eval_page": return evalPage(p).catch((e) => ({ __error: String((e && e.message) || e) }));
         case "console": return Promise.resolve(captured("console", p));
         case "network": return Promise.resolve(captured("network", p));
-        case "snapshot": return Promise.resolve(snapshot(p));
+        case "snapshot": return Promise.resolve(withWarnings(snapshot(p)));
         case "reader": return Promise.resolve(reader(p));
         case "upload_file": return Promise.resolve(uploadFile(p));
         case "drag": return drag(p);
