@@ -9,3 +9,5 @@ build-release/
 dist/
 /claude-safari-server
 later/
+__pycache__/
+*.pyc

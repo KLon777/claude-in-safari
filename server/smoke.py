@@ -1,5 +1,5 @@
 import json, subprocess, time, sys, os
-p = subprocess.Popen(["node", os.path.expanduser("~/SafariClaudeExt/server/server.js")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+p = subprocess.Popen(["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "server.js")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 n = 0
 def rpc(method, params=None, notify=False):
     global n
