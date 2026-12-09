@@ -119,7 +119,10 @@ async function toContent(tabId, msg) {
   const frameId = msg.params && msg.params.frame > 0 ? msg.params.frame : undefined;
   const opts = frameId === undefined ? undefined : { frameId };
   if (frameId !== undefined) msg = { ...msg, params: { ...msg.params, __frame: true } };
-  const send = () => api.tabs.sendMessage(tabId, msg, opts);
+  // A page that never answers (busy, or a site that blocks the extension) used to hold the call until the server's 45 s timeout.
+  const limit = (msg.method === "wait" || msg.method === "eval_page" ? Math.min(Math.max((msg.params && msg.params.timeout) || 0, 10000), 30000) : 15000) + 5000;
+  const NOANSWER = "The page did not answer in " + limit / 1000 + " s: it is busy or the site blocks the extension (page protection). The action may or may not have happened. Take a safari_screenshot to check; a real click is possible with safari_screen_point.";
+  const send = () => { let t; return Promise.race([api.tabs.sendMessage(tabId, msg, opts), new Promise((_, rej) => { t = setTimeout(() => rej(new Error(NOANSWER)), limit); })]).finally(() => clearTimeout(t)); };
   let r;
   // A click, key or field change that makes the page go to another address: the old page may never answer (Safari drops the
   // reply as it unloads), which used to end in "Timed out: click" after 45 s. The navigation itself is the answer then.
@@ -131,20 +134,20 @@ async function toContent(tabId, msg) {
       stop = () => { api.tabs.onUpdated.removeListener(l); clearTimeout(quiet); };
       api.tabs.onUpdated.addListener(l);
     });
-    try { r = await Promise.race([send(), nav]); } catch { r = undefined; } finally { stop(); }
+    try { r = await Promise.race([send(), nav]); } catch (e) { if (e && e.message === NOANSWER) throw e; r = undefined; } finally { stop(); }
     if (r && r.__nav) {
       const t = await api.tabs.get(tabId).catch(() => null);
-      if (r.quiet) return msg.method + " sent, but the page did not answer in 15 s (it may be changing): now at " + (t && t.url ? t.url : "?") + ". Read it again before the next step.";
+      if (r.quiet) throw new Error(msg.method + " sent, but the page did not answer in 15 s (it is busy, changing, or the site blocks the extension): now at " + (t && t.url ? t.url : "?") + ". Check with safari_screenshot before the next step.");
       return msg.method + " done; the page is loading " + (t && t.url ? t.url : "a new address") + " (read it again before the next step)";
     }
   } else {
-    try { r = await send(); } catch { r = undefined; }
+    try { r = await send(); } catch (e) { if (e && e.message === NOANSWER) throw e; r = undefined; }
   }
   let lastErr = "";
   for (let i = 0; r === undefined && i < 8; i++) {
     // Content script missing (tab opened before the extension, or the page is still loading/reloading): inject and retry for a few seconds.
     try { await api.tabs.executeScript(tabId, frameId === undefined ? { file: "content.js", runAt: "document_start" } : { file: "content.js", frameId, runAt: "document_start" }); } catch (e) { lastErr = String((e && e.message) || e); }
-    try { r = await send(); } catch { r = undefined; }
+    try { r = await send(); } catch (e) { if (e && e.message === NOANSWER) throw e; r = undefined; }
     if (r === undefined) await new Promise((res) => setTimeout(res, 700));
   }
   if (r === undefined) throw new Error("No response from the page (it may be navigating or restricted); retry." + (lastErr ? " [inject: " + lastErr + "]" : ""));

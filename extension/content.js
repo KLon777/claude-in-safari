@@ -93,6 +93,12 @@
     return lines.join("\n");
   }
 
+  // Safari's elementFromPoint also returns pointer-events:none elements, so Claude's own overlay (markHost, up while it works)
+  // took every click by x,y and the policy check (field_kind) looked at the overlay instead of the page: skip it.
+  function pointEl(x, y) {
+    for (const e of document.elementsFromPoint(x, y)) if (!(markHost && e === markHost)) return e;
+    return null;
+  }
   function target(p) {
     if (p.ref) {
       const el = byId.get(p.ref);
@@ -100,7 +106,7 @@
       return el;
     }
     if (typeof p.x === "number" && typeof p.y === "number") {
-      const el = document.elementFromPoint(p.x, p.y);
+      const el = pointEl(p.x, p.y);
       if (!el) throw new Error("No element at " + p.x + "," + p.y);
       return el;
     }
@@ -146,17 +152,43 @@
       fire(["pointerup", "mouseup", "contextmenu"], { button: 2 });
       return "right-clicked " + what;
     }
+    const seen = watchReaction(el);
     fire(["pointerdown", "mousedown"]);
     if (el.focus) el.focus();
+    seen.focus0 = document.activeElement; // our own focus() is not the page's reaction
     fire(["pointerup", "mouseup"]);
-    const press = () => (at ? fire(["click"]) : el.click()); // a point click must keep its coordinates
+    // A point click keeps its coordinates, except on a link: Safari does not follow a link for a dispatched click event, el.click() does.
+    const press = () => (at && !el.closest("a[href]") ? fire(["click"]) : el.click());
     press();
     if (action === "double") {
       press();
       fire(["dblclick"], { detail: 2 });
-      return "double-clicked " + what;
     }
-    return "clicked " + what;
+    // Only a control is expected to react: a click on plain text that changes nothing is normal, not a sign of page protection.
+    const control = !!el.closest("a,button,input,select,textarea,summary,label,[role],[onclick],[tabindex]") || getComputedStyle(el).cursor === "pointer";
+    // A link to another page or a submit button: the page leaves a little after the reply (or opens a new tab), so silence is expected.
+    const a = el.closest("a[href]");
+    const leaves = !!(a && !/^javascript:/i.test(a.getAttribute("href")) && a.href.split("#")[0] !== location.href.split("#")[0]) ||
+      !!(el.closest("form") && el.matches("button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]"));
+    return seen.result().then((reacted) => (action === "double" ? "double-clicked " : "clicked ") + what + (reacted || !control || leaves ? "" :
+      ". The page showed no reaction in 0.4 s (address, content, focus and the control itself unchanged): a site with page protection may ignore synthetic clicks. Check with safari_screenshot; a real click is possible with safari_screen_point."));
+  }
+  // Did the page react to a click: address, any content change (not by this extension's own pill), focus, or the control's own state
+  // (checkbox, open). Resolves true at the first sign, false after 0.4 s of silence. A navigation ends the page before this answers.
+  function watchReaction(el) {
+    const url0 = location.href, st0 = [el.checked, el.selected, el.open];
+    let done, hit = false;
+    const out = new Promise((res) => { done = res; });
+    const mo = new MutationObserver((list) => {
+      if (list.some((m) => !(markHost && (m.target === markHost || markHost.contains(m.target))))) finish(true);
+    });
+    try { mo.observe(document, { subtree: true, childList: true, attributes: true, characterData: true }); } catch (e) {}
+    const w = { focus0: document.activeElement, result: () => out };
+    const check = () => location.href !== url0 || document.activeElement !== w.focus0 || [el.checked, el.selected, el.open].some((v, i) => v !== st0[i]);
+    function finish(v) { if (hit) return; hit = true; mo.disconnect(); clearInterval(poll); clearTimeout(end); done(v); }
+    const poll = setInterval(() => { if (check()) finish(true); }, 50);
+    const end = setTimeout(() => finish(check()), 400);
+    return w;
   }
 
   function type(p) {
@@ -481,7 +513,7 @@
     let last = from;
     for (let i = 1; i <= steps; i++) {
       const pt = { x: A.x + ((B.x - A.x) * i) / steps, y: A.y + ((B.y - A.y) * i) / steps };
-      const under = i === steps ? to : document.elementFromPoint(pt.x, pt.y) || to;
+      const under = i === steps ? to : pointEl(pt.x, pt.y) || to;
       ptr("pointermove", under, pt); mouse("mousemove", under, pt);
       from.dispatchEvent(dragEvent("drag", from, pt, dt));
       if (under !== last) { last.dispatchEvent(dragEvent("dragleave", last, pt, dt)); under.dispatchEvent(dragEvent("dragenter", under, pt, dt)); last = under; }
@@ -914,8 +946,11 @@
   }
 
   api.runtime.onMessage.addListener((msg) => {
-    const r = answer(msg);
-    return r && typeof r.then === "function" ? r.then((v) => scrubPasswords(v, passwordValues())) : r;
+    // A rejected promise never reaches the sender in Safari (it looked like a silent page for 15-45 s): errors go back as __error.
+    const fail = (e) => ({ __error: String((e && e.message) || e) });
+    let r;
+    try { r = answer(msg); } catch (e) { return Promise.resolve(fail(e)); }
+    return r && typeof r.then === "function" ? r.then((v) => scrubPasswords(v, passwordValues()), fail) : r;
   });
   // For the recording: where on screen the text Claude typed shows (fields holding it, and the page's own text repeating it,
   // like "Results for …"), as fractions of the view, so the frame is painted over there. Only the rectangles leave the page.
@@ -1043,7 +1078,7 @@
           let el = null;
           try {
             if (p.ref) el = target(p);
-            else if (typeof p.x === "number" && typeof p.y === "number") el = document.elementFromPoint(p.x, p.y);
+            else if (typeof p.x === "number" && typeof p.y === "number") el = pointEl(p.x, p.y);
             else el = document.activeElement;
           } catch (e) {}
           const r = { kind: "", name: "", risky: riskyPage() };
