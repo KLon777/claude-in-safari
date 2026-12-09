@@ -77,7 +77,7 @@
 
 - `blocked`: ни один инструмент на этих сайтах не работает (поддомены тоже); `confirm`: спрашивать перед действием; `redact`: маскировать личные данные (`"*"` — все сайты). Банки и админки — в `blocked`.
 - `confirmFields` и `confirmMoney` (Touch ID для секретов и платежей) включены по умолчанию.
-- Каждый вызов пишется в `~/.claude-in-safari/journal.jsonl` без набранного текста; записи хранятся 30 дней.
+- Каждый вызов пишется в `~/.claude-in-safari/journal.jsonl` без набранного текста; записи сессий лежат в `~/.claude-in-safari/recordings` и хранятся 30 дней.
 - Политика не защищает от prompt injection на разрешённых сайтах; для важных аккаунтов используйте `blocked` или `confirm`.
 
 Проверить файл: `claude-safari-server --policy`. Опробовать фильтр: `echo "ivan@example.com" | claude-safari-server --redact`.

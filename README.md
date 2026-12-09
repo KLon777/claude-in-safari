@@ -77,7 +77,7 @@ Websites and foreign programs are refused (Origin check + token in `~/.claude-in
 
 - `blocked`: no tool works on these sites (subdomains included); `confirm`: ask before acting; `redact`: mask personal data (`"*"` = all sites). Put banks and admin panels under `blocked`.
 - `confirmFields` and `confirmMoney` (Touch ID for secrets and payments) are on by default.
-- Every call is logged to `~/.claude-in-safari/journal.jsonl` with no typed text; recordings are kept 30 days.
+- Every call is logged to `~/.claude-in-safari/journal.jsonl` with no typed text; session recordings go to `~/.claude-in-safari/recordings` and are kept 30 days.
 - A policy does not stop prompt injection on allowed sites; use `blocked` or `confirm` for important accounts.
 
 Check the file: `claude-safari-server --policy`. Try the filter: `echo "jane@example.com" | claude-safari-server --redact`.

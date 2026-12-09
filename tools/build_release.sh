@@ -51,6 +51,12 @@ for L in "${LANGS[@]}"; do
   cp -R "$COMMON/Claude in Safari.app" "$STAGE/"
   if [ "$L" = ru ]; then WIZ="Подписать своим сертификатом"; else WIZ="Sign with my certificate"; fi
   osacompile -o "$STAGE/$WIZ.app" "build/wizards/sign-wizard.$L.applescript"
+  # Wizard icon: the applet icon and Assets.car (system scroll) must go, or Finder keeps the default; re-sign afterwards.
+  W="$STAGE/$WIZ.app"
+  cp tools/dmg/wizard.icns "$W/Contents/Resources/applet.icns"
+  /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$W/Contents/Info.plist" 2>/dev/null || true
+  rm -f "$W/Contents/Resources/Assets.car"
+  codesign --force -s - "$W"
   cp "tools/dmg/README.$L.txt" "$STAGE/README.txt"
   # DMG window with a drawn background (needs: python3 -m pip install --user dmgbuild)
   swift tools/dmg/background.swift "$RES" "$L" >/dev/null
