@@ -262,7 +262,7 @@ async function drawRecs() {
     n.textContent = m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " — " + m[6] : f.file;
     const sz = document.createElement("span"); sz.className = "s"; sz.textContent = (f.size / 1048576).toFixed(1) + T.mb;
     const a = document.createElement("a"); a.textContent = T.open; a.onclick = () => send({ ui: "open", file: f.file });
-    const sh = document.createElement("a"); sh.append(icon("share", 13), T.share); sh.title = T.shareTip; sh.onclick = () => send({ ui: "share", file: f.file });
+    const sh = document.createElement("a"); sh.className = "sh"; sh.append(icon("share", 17)); sh.title = T.share + ": " + T.shareTip; sh.setAttribute("aria-label", T.share); sh.setAttribute("role", "button"); sh.tabIndex = 0; sh.onclick = () => send({ ui: "share", file: f.file }); sh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sh.click(); } };
     row.append(n, sz, a, sh); box.append(row);
   }
   const fo = document.createElement("button"); fo.textContent = T.folder; fo.style.marginTop = "6px"; fo.onclick = () => send({ ui: "open" });
