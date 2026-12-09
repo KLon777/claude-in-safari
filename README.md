@@ -29,6 +29,7 @@ Tools: tabs, page reading (`safari_read_page`, `safari_snapshot`, `safari_reader
 
 ## What's new in 1.2
 
+- **1.2.3: clicks tell you what happened.** After a click on a control the answer says if the page showed no reaction (a site may ignore synthetic clicks; use `safari_screen_point` for a real one). A silent page now fails in 15 s instead of 45, ordinary page errors come back at once, and a click by x,y reaches the page instead of Claude's own overlay.
 - **1.2.2: one app.** The MCP server now lives inside `Claude in Safari.app`, so there is one thing to install, sign and update. Replace the app and the running server restarts into the new file by itself: no Claude Desktop restart.
 - **1.2.1: more actions need you.** Touch ID (or Apple Watch, or the Mac password) every time before Claude grants or revokes access, deletes an account, or changes a password, 2FA or keys; once per site for the task before signing in, creating an account or posting in your name. Pages' warnings about irreversible actions are read out to you first. Scripts need Touch ID and are refused on bank, payment and account-settings pages. Claude works in a window of its own; Pause and Stop act per agent.
 - **1.2.0: you stay in control.** Touch ID for passwords, cards and payments; personal data masked on your Mac before Claude sees it; a pill on the page with a 5-second countdown, Pause and Stop; a toolbar popup with settings and the action log; one MP4 recording per task that another agent can replay.

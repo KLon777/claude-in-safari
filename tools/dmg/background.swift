@@ -1,8 +1,8 @@
 // Draws the DMG window background: swift tools/dmg/background.swift OUT_DIR [ru|en]
-// Writes background.png (1x) and background@2x.png (2x), 660x600 pt (spare space at the bottom for the Finder status bar).
+// Writes background.png (1x) and background@2x.png (2x), 660x470 pt.
 import AppKit
 
-let W: CGFloat = 660, H: CGFloat = 640
+let W: CGFloat = 660, H: CGFloat = 470
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 let lang = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "ru"
 func L(_ ru: String, _ en: String) -> String { lang == "en" ? en : ru }
@@ -40,7 +40,7 @@ func render(scale: CGFloat, to path: String) {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 
     NSGradient(colors: [NSColor(calibratedRed: 0.99, green: 0.97, blue: 0.95, alpha: 1),
-                        NSColor(calibratedRed: 0.93, green: 0.92, blue: 0.96, alpha: 1)])!
+                        NSColor(calibratedRed: 0.975, green: 0.97, blue: 0.985, alpha: 1)])!
         .draw(in: NSRect(x: 0, y: 0, width: W, height: H), angle: -90)
     accent.setFill(); NSRect(x: 0, y: H - 6, width: W / 2, height: 6).fill()
     blue.setFill(); NSRect(x: W / 2, y: H - 6, width: W / 2, height: 6).fill()
@@ -49,31 +49,28 @@ func render(scale: CGFloat, to path: String) {
     text(L("Claude управляет вашим настоящим Safari  ·  неофициальный, не связан с Anthropic", "Claude drives your real Safari  ·  unofficial, not affiliated with Anthropic"),
          NSRect(x: 0, y: y(86), width: W, height: 20), size: 12.5, color: grey, align: .center)
 
-    // icon rows (icons are placed by dmgbuild at x=120): wizard 170, app 300, server 430, readme 540
-    let tops: [CGFloat] = [108, 240, 372, 504]
-    card(top: tops[0], height: 126); card(top: tops[1], height: 126); card(top: tops[2], height: 126); card(top: tops[3], height: 90)
-    badge("1", cx: 52, top: tops[0] + 22); badge("2", cx: 52, top: tops[1] + 22); badge("3", cx: 52, top: tops[2] + 22)
+    // Cards. Icons are placed by dmgbuild (settings.py icon_locations): wizard (104,140), app (104,276), Applications (228,276), README (104,392)
+    let tops: [CGFloat] = [96, 222, 348], hs: [CGFloat] = [120, 120, 106]
+    for i in 0..<3 { card(top: tops[i], height: hs[i]) }
+    badge("1", cx: 48, top: tops[0] + 20); badge("2", cx: 48, top: tops[1] + 20);
 
-    let tx: CGFloat = 215, tw: CGFloat = W - tx - 44
     func block(_ i: Int, _ title: String, _ body: String, x: CGFloat = 215) {
-        let w = W - x - 44
+        let w = W - x - 40
         text(title, NSRect(x: x, y: y(tops[i] + 38), width: w, height: 20), size: 15, weight: .semibold)
-        text(body, NSRect(x: x, y: y(tops[i] + 118), width: w, height: 76), size: 11.5, color: grey)
+        text(body, NSRect(x: x, y: y(tops[i] + hs[i]), width: w, height: hs[i] - 38), size: 11.5, color: grey)
     }
     block(0, L("Запустите мастер", "Run the wizard"),
-          L("Двойной клик (если macOS не открывает: правый клик → Открыть). Мастер скопирует приложение в «Программы», поможет получить бесплатный сертификат Apple Development и подпишет расширение.", "Double-click it (if macOS refuses: right-click → Open). The wizard copies the app to Applications, helps you get a free Apple Development certificate and signs the extension."))
+          L("Двойной клик (если macOS не открывает: правый клик → Открыть). Мастер скопирует приложение в «Программы», поможет получить бесплатный сертификат Apple Development и подпишет всё: сервер, расширение и приложение.", "Double-click it (if macOS refuses: right-click → Open). The wizard copies the app to Applications, helps you get a free Apple Development certificate and signs everything: the server, the extension and the app."))
     block(1, L("Включите расширение в Safari", "Enable the extension in Safari"),
-          L("Safari → Настройки → Расширения: включите его и разрешите все сайты. Без подписи: перетащите приложение на «Applications», запустите и включите Разработка → Разрешить неподписанные расширения (см. README).", "Safari → Settings → Extensions: turn it on and allow all websites. Without signing: drag the app to Applications, launch it and use Develop → Allow Unsigned Extensions (see README)."), x: 290)
+          L("Safari → Настройки → Расширения: включите его и разрешите все сайты. Без подписи: перетащите приложение в «Программы», запустите и включите Разработка → Разрешить неподписанные расширения (см. README).", "Safari → Settings → Extensions: turn it on and allow all websites. Without signing: drag the app to Applications, launch it and use Develop → Allow Unsigned Extensions (see README)."), x: 292)
     do { // arrow between the app and the Applications shortcut (unsigned route)
         accent.setStroke(); accent.setFill()
-        let l = NSBezierPath(); l.move(to: NSPoint(x: 128, y: y(292))); l.line(to: NSPoint(x: 152, y: y(292)))
+        let l = NSBezierPath(); l.move(to: NSPoint(x: 148, y: y(276))); l.line(to: NSPoint(x: 172, y: y(276)))
         l.lineWidth = 3; l.lineCapStyle = .round; l.stroke()
-        let h = NSBezierPath(); h.move(to: NSPoint(x: 162, y: y(292))); h.line(to: NSPoint(x: 150, y: y(285))); h.line(to: NSPoint(x: 150, y: y(299))); h.close(); h.fill()
+        let h = NSBezierPath(); h.move(to: NSPoint(x: 182, y: y(276))); h.line(to: NSPoint(x: 170, y: y(269))); h.line(to: NSPoint(x: 170, y: y(283))); h.close(); h.fill()
     }
-    block(2, L("Сервер для Claude", "Server for Claude"),
-          L("Сервер уже внутри приложения: мастер сам добавит его в Claude Desktop. Без мастера — см. README.txt. Затем перезапустите Claude Desktop (⌘Q).", "The server is already inside the app: the wizard adds it to Claude Desktop. Without the wizard, see README.txt. Then restart Claude Desktop (⌘Q)."), x: 215)
-    text(L("README.txt: краткая инструкция. Полная, с примерами и вариантом без сертификата: github.com/KLon777/claude-in-safari", "README.txt: short instructions. Full guide, with examples and the no-certificate route: github.com/KLon777/claude-in-safari"),
-         NSRect(x: tx, y: y(tops[3] + 62), width: tw, height: 44), size: 11.5, color: grey)
+    text(L("README.txt: краткая инструкция. Полная, с примерами и вариантом без сертификата: github.com/KLon777/claude-in-safari\nЗатем один раз перезапустите Claude Desktop (⌘Q).", "README.txt: short instructions. Full guide, with examples and the no-certificate route: github.com/KLon777/claude-in-safari\nThen restart Claude Desktop once (⌘Q)."),
+         NSRect(x: 215, y: y(tops[2] + 94), width: W - 215 - 40, height: 64), size: 11.5, color: grey)
 
     NSGraphicsContext.restoreGraphicsState()
     try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))

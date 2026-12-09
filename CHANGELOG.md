@@ -1,12 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.2.3
 
-- A page that does not answer the extension (busy, or a site that blocks it) now fails fast with a clear message instead of holding the call for 45 s; a click that gets no answer in 15 s is reported as an error, not as done.
+Clicks tell you what happened, errors come back at once.
+
+- **A silent page fails fast.** A page that does not answer the extension (busy, or a site that blocks it) now returns a clear error after 15 s (`wait` and `eval_page`: up to 35 s) instead of holding the call for 45 s, and a click that gets no answer is reported as an error, not as done.
 - **A click now says whether the page reacted.** After a click on a control (link, button, field, anything with a pointer cursor or a role), the page is watched for 0.4 s (address, any content change, focus, the control's own state, e.g. a checkbox). If nothing changed, the answer adds one line: a site with page protection may ignore synthetic clicks, check with `safari_screenshot`, and use `safari_screen_point` for a real click. When the page did react, the answer is unchanged.
 - A click on a link by x,y now follows the link (Safari ignored the dispatched click event for links; clicks by ref were fine).
 - **Ordinary page errors come back at once.** A stale ref, a `wait` that finds nothing or a missing element used to look like a silent page for 15-45 s, because Safari does not pass a rejected promise to the sender; they now return as errors.
 - **Clicks, drags and the policy check by x,y see the real page.** Safari's `elementFromPoint` also returns elements with `pointer-events: none`, so Claude's own overlay took the clicks and the confirmation check could look at the overlay instead of the button. The overlay is now skipped.
+- **A cleaner DMG window.** Two cards instead of three, no cropped bottom or scrollbar, the badge no longer covers an icon, Russian text fixed ("Программы"), and the app inside the image passes `codesign --verify --strict` (no hidden-extension flag on the bundles).
 
 ## 1.2.2
 

@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Claude in Safari",
   "description": "Lets Claude drive Safari tabs through a local MCP server.",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "background": {
     "scripts": [
       "background.js"
