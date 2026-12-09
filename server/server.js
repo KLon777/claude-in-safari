@@ -149,7 +149,7 @@ const tabId = z.number().optional().describe("Tab id from safari_tabs; defaults 
 
 server.tool("safari_tabs", "List all open Safari tabs (id, title, url).", {}, run("tabs"));
 server.tool("safari_frames", "List the iframes of a tab that have a content script (frameId, url), including cross-origin ones. Pass a frameId as frame to read_page/click/type/get_text/eval_page etc. to work inside that frame.", { tabId }, run("frames"));
-server.tool("safari_new_tab", "Always opens a new Safari tab (optionally at a URL); an open tab of the same site is never reused. Tabs and windows are never closed automatically: the user closes them.", { url: z.string().optional() }, run("new_tab"));
+server.tool("safari_new_tab", "Opens a tab in Claude's own Safari window (created on first use), optionally at a URL; the user's windows are not used. An open tab of the same site is never reused. Tabs and windows are never closed automatically: the user closes them.", { url: z.string().optional() }, run("new_tab"));
 server.tool("safari_close_tab", "Close a Safari tab.", { tabId: z.number() }, run("close_tab"));
 server.tool("safari_activate_tab", "Bring a tab to the front.", { tabId: z.number() }, run("activate"));
 server.tool(
@@ -180,7 +180,7 @@ server.tool("safari_fullpage_screenshot", "Screenshot of the whole page (scrolls
   }
 });
 server.tool("safari_eval_page", "Run JavaScript in the page's own world (sees window, page variables, frameworks). code is an expression, or a function body that may use return/await. Result must be JSON-serializable. Pages whose CSP forbids eval (GitHub, for example) answer with an EvalError: use safari_eval or safari_read_page there.", { code: z.string(), timeout: z.number().optional(), tabId, frame }, run("eval_page"));
-server.tool("safari_resize", "Resize the window that holds the tab.", { width: z.number(), height: z.number(), tabId }, run("resize"));
+server.tool("safari_resize", "Resize the window that holds the tab (Claude's own window for tabs it opened; the user's windows are not touched unless the tab is theirs).", { width: z.number(), height: z.number(), tabId }, run("resize"));
 server.tool("safari_scroll", "Scroll by dx/dy pixels, or scroll a ref into view.", { dx: z.number().optional(), dy: z.number().optional(), ref: z.string().optional(), tabId, frame }, run("scroll"));
 server.tool("safari_eval", "Run JavaScript in the tab (isolated content-script world); the value of the last expression is returned and must be JSON-serializable.", { code: z.string(), tabId }, run("eval"));
 
