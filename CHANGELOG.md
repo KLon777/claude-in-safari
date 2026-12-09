@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0
+
+One DMG, a simpler popup, and Claude waits for you.
+
+- **One DMG for every language: `Claude-in-Safari.dmg`.** The installer window, the signing wizard (it follows the system language, English as the fallback) and the README inside are one for all; texts live in `tools/i18n/<lang>/`, so a new language is a folder. The old `Claude-in-Safari-en.dmg` / `-ru.dmg` links stop working.
+- **A simpler popup.** One switch at the top turns Claude on or off in Safari for every task (it stays after Safari restarts); no logo, no Pause / Stop buttons there. The state dot has a ring and is never the only signal (the state is also written out). The recordings list shows Open and Share on hover, and says recordings are deleted after 30 days. Colors meet contrast in light and dark, switches and options work from the keyboard.
+- **Pause and Stop of one task are only on the pill.** The pill also shrinks with a narrow window.
+- **Claude waits for you.** When you pause (to sign in, for example), the agent's answer now says so and the new `safari_wait_for_user` tool waits for you to continue or stop the task, 50 s per call (below the clients' own timeout), and the pause lasts 30 minutes without any call before it turns into a stop. A request the client cancelled does not run after you resume.
+- **Tabs Claude did not open need your Touch ID.** `safari_tabs` shows such a tab by title and site only (no path, no query); before Claude reads or works in it, Touch ID (or the Mac password) is asked once per tab. Switch: `confirmForeignTabs` in `policy.json` (on by default).
+
 ## 1.2.3
 
 Clicks tell you what happened, errors come back at once.

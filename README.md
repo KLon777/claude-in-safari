@@ -27,8 +27,9 @@ A Safari extension plus a local MCP server. Claude sees your tabs, reads pages, 
 
 Tools: tabs, page reading (`safari_read_page`, `safari_snapshot`, `safari_reader`), clicks and typing, screenshots, OCR, console and network, JavaScript, files, cookies, PDF. Full list: ask Claude, or see `swift-server/Tools.swift`.
 
-## What's new in 1.2
+## What's new in 1.3
 
+- **1.3.0: one DMG, a simpler popup, Claude waits for you.** One `Claude-in-Safari.dmg` for all languages; one on/off switch in the popup; pause and Stop of a task only on the pill, and `safari_wait_for_user` lets Claude wait while you sign in; a tab Claude did not open needs your Touch ID first.
 - **1.2.3: clicks tell you what happened.** After a click on a control the answer says if the page showed no reaction (a site may ignore synthetic clicks; use `safari_screen_point` for a real one). A silent page now fails in 15 s instead of 45, ordinary page errors come back at once, and a click by x,y reaches the page instead of Claude's own overlay.
 - **1.2.2: one app.** The MCP server now lives inside `Claude in Safari.app`, so there is one thing to install, sign and update. Replace the app and the running server restarts into the new file by itself: no Claude Desktop restart.
 - **1.2.1: more actions need you.** Touch ID (or Apple Watch, or the Mac password) every time before Claude grants or revokes access, deletes an account, or changes a password, 2FA or keys; once per site for the task before signing in, creating an account or posting in your name. Pages' warnings about irreversible actions are read out to you first. Scripts need Touch ID and are refused on bank, payment and account-settings pages. Claude works in a window of its own; Pause and Stop act per agent.
@@ -40,8 +41,8 @@ Details: [Changelog](CHANGELOG.md).
 
 You need macOS with Safari 16.4+, Claude Desktop and a free Apple ID.
 
-1. Download `Claude-in-Safari-en.dmg` from [Releases](https://github.com/KLon777/claude-in-safari/releases/latest) and open it.
-2. Run **Sign with my certificate**. The wizard copies the app (the server for Claude is inside it), then guides you through getting a free Apple Development certificate and signs everything with it, so the server's Accessibility permission survives updates.
+1. Download `Claude-in-Safari.dmg` from [Releases](https://github.com/KLon777/claude-in-safari/releases/latest) and open it. The window is called **Install Claude in Safari**.
+2. Run **Sign with my certificate** (right-click → Open if macOS blocks it). The wizard speaks your system language, copies the app (the server for Claude is inside it), then guides you through getting a free Apple Development certificate and signs everything with it, so the server's Accessibility permission survives updates.
    Xcode is needed only for that certificate (once a year, it is valid for 365 days); afterwards you can delete it.
 
    ![Wizard](docs/install-en/04-wizard-cert.png)

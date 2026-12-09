@@ -1,0 +1,15 @@
+{
+ "order": [
+  "en",
+  "ru"
+ ],
+ "names": {
+  "en": "English",
+  "ru": "Русский"
+ },
+ "html_lang": {
+  "en": "en",
+  "ru": "ru"
+ },
+ "fallback": "en"
+}

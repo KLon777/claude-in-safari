@@ -3,12 +3,12 @@ const ru = (navigator.language || "").startsWith("ru");
 const T = ru
   ? { win: "Окна", wTiled: "встали рядом", wBack: "вернулись", wEnded: "задача завершена", wStopped: "задача остановлена", wAsked: "по вашей просьбе", wKept: "вы их сдвинули, оставлены", wNoAx: "нет Универсального доступа", on: "Claude подключён", busy: "Claude работает", pausedTask: "Пауза этой задачи", stopped: "Задача остановлена", stop: "Остановить", paused: "Выключен", offHint: "Выключить: Claude не сможет ничего делать в Safari ни в одной задаче, пока вы не включите его снова", onHint: "Включить: Claude снова сможет работать в Safari", resumeTask: "Продолжить", off: "Нет связи с сервером", noAnswer: "Расширение не отвечает — перезапустите Safari", pause: "Выключить", resume: "Включить",
       allow: "Разрешён", ask: "Спрашивать", block: "Запрещён", tid: "Touch ID для подтверждений", red: "Скрытие личных данных", yes: "вкл", no: "выкл", none: "Нет сайта",
-      dg: "Диагностика", jn: "Журнал действий", empty: "Пока пусто", recAll: "Записывать каждую сессию", gProt: "Защита", gWork: "Работа", gPerm: "Разрешения macOS", gMore: "Подробнее", site: "Этот сайт", ax: "Универсальный доступ", axWhy: "Нужен, чтобы ставить окна Safari и Claude рядом. Включите claude-safari-server.", tidp: "Touch ID / пароль Mac", granted: "Есть", noAccess: "Нет доступа", winOpen: "Открыть настройки", same: "версии совпадают", recNow: "● Эта сессия записывается", rules: "Правила сайтов", noRules: "Особых правил нет: на всех сайтах Claude разрешён", askAll: "Спрашивать на всех сайтах включено в policy.json", recs: "Записи сессий", noRecs: "Записей пока нет", folder: "Открыть папку", open: "Открыть", share: "Поделиться", shareTip: "Видео с субтитрами и шагами: другой агент повторит их через safari_guide", mb: " МБ", srv: "Сервер", ext: "Расширение", mismatch: "версии не совпадают", resp: "Ответ сервера", ms: " мс", pages: "Страниц расширения на связи",
+      dg: "Диагностика", jn: "Журнал действий", empty: "Пока пусто", recAll: "Записывать каждую сессию", gProt: "Защита", gWork: "Работа", gPerm: "Разрешения macOS", gMore: "Подробнее", site: "Этот сайт", ax: "Универсальный доступ", axWhy: "Нужен, чтобы ставить окна Safari и Claude рядом. Включите claude-safari-server.", tidp: "Touch ID / пароль Mac", granted: "Есть", noAccess: "Нет доступа", winOpen: "Открыть настройки", same: "версии совпадают", recNow: "● Эта сессия записывается", rules: "Правила сайтов", noRules: "Особых правил нет: на всех сайтах Claude разрешён", askAll: "Спрашивать на всех сайтах включено в policy.json", recs: "Записи сессий", noRecs: "Записей пока нет", folder: "Открыть папку", open: "Открыть", openRec: "Открыть запись", keep: "Записи удаляются сами через 30 дней.", onoffAria: "Claude может работать в Safari", share: "Поделиться", shareTip: "Видео с субтитрами и шагами: другой агент повторит их через safari_guide", mb: " МБ", srv: "Сервер", ext: "Расширение", mismatch: "версии не совпадают", resp: "Ответ сервера", ms: " мс", pages: "Страниц расширения на связи",
       last: "Последнее действие Claude", never: "ещё не было", ago: " назад", pol: "Правила", ok: "в порядке", tida: "Touch ID на этом Mac", ask: "Спрашивать", askF: { secret: "пароли и карты", all: "пароли, карты и личные данные", off: "—" }, askM: "оплата, перевод и удаление", macpw: "пароль macOS", avail: "есть", nat: "нет", copy: "Скопировать", copied: "Скопировано",
       hint: "Сервер запускает Claude Desktop: откройте его и проверьте, что коннектор Claude in Safari включён." }
   : { win: "Windows", wTiled: "side by side", wBack: "restored", wEnded: "task finished", wStopped: "task stopped", wAsked: "on request", wKept: "you moved them, left as is", wNoAx: "no Accessibility access", on: "Claude is connected", busy: "Claude is working", pausedTask: "This task is paused", stopped: "Task stopped", stop: "Stop", paused: "Turned off", offHint: "Turn off: Claude can’t do anything in Safari, in any task, until you turn it back on", onHint: "Turn on: Claude can work in Safari again", resumeTask: "Continue", off: "Server not reachable", noAnswer: "Extension not responding — restart Safari", pause: "Turn off", resume: "Turn on",
       allow: "Allowed", ask: "Ask", block: "Blocked", tid: "Touch ID confirmations", red: "Personal data masking", yes: "on", no: "off", none: "No site",
-      dg: "Diagnostics", jn: "Action log", empty: "Nothing yet", recAll: "Record every session", gProt: "Protection", gWork: "Work", gPerm: "macOS permissions", gMore: "More", site: "This site", ax: "Accessibility", axWhy: "Needed to put the Safari and Claude windows side by side. Turn on claude-safari-server.", tidp: "Touch ID / Mac password", granted: "Granted", noAccess: "No access", winOpen: "Open settings", same: "versions match", recNow: "● This session is being recorded", rules: "Site rules", noRules: "No special rules: Claude is allowed on every site", askAll: "Ask on every site is on in policy.json", recs: "Session recordings", noRecs: "No recordings yet", folder: "Open folder", open: "Open", share: "Share", shareTip: "Video with subtitles and steps: another agent can repeat them with safari_guide", mb: " MB", srv: "Server", ext: "Extension", mismatch: "versions differ", resp: "Server response", ms: " ms", pages: "Extension pages connected",
+      dg: "Diagnostics", jn: "Action log", empty: "Nothing yet", recAll: "Record every session", gProt: "Protection", gWork: "Work", gPerm: "macOS permissions", gMore: "More", site: "This site", ax: "Accessibility", axWhy: "Needed to put the Safari and Claude windows side by side. Turn on claude-safari-server.", tidp: "Touch ID / Mac password", granted: "Granted", noAccess: "No access", winOpen: "Open settings", same: "versions match", recNow: "● This session is being recorded", rules: "Site rules", noRules: "No special rules: Claude is allowed on every site", askAll: "Ask on every site is on in policy.json", recs: "Session recordings", noRecs: "No recordings yet", folder: "Open folder", open: "Open", openRec: "Open recording", keep: "Recordings are deleted automatically after 30 days.", onoffAria: "Claude can work in Safari", share: "Share", shareTip: "Video with subtitles and steps: another agent can repeat them with safari_guide", mb: " MB", srv: "Server", ext: "Extension", mismatch: "versions differ", resp: "Server response", ms: " ms", pages: "Extension pages connected",
       last: "Claude's last action", never: "none yet", ago: " ago", pol: "Policy", ok: "OK", tida: "Touch ID on this Mac", ask: "Ask", askF: { secret: "passwords and cards", all: "passwords, cards and personal data", off: "—" }, askM: "payments, transfers and deletion", macpw: "macOS password", avail: "available", nat: "not available", copy: "Copy", copied: "Copied",
       hint: "Claude Desktop starts the server: open it and check that the Claude in Safari connector is on." };
 // Action journal rows (the same in content.js and popup.js): a label per tool, a safe detail, the outcome.
@@ -20,7 +20,7 @@ function journalRow(e, ru, withHost, onOpen) {
         screenshot: "Скриншот", fullpage_screenshot: "Скриншот страницы", screenshot_element: "Скриншот элемента", ocr: "Распознал текст",
         eval: "Выполнил код", eval_page: "Выполнил код", cookies: "Cookies", storage: "Хранилище", upload_file: "Загрузил файл",
         history: "Назад/вперёд", console: "Консоль", network: "Сеть", dialog: "Диалоги", guide: "Инструкция", save_pdf: "Сохранил PDF", resize: "Размер окна",
-        frames: "Фреймы", screen_point: "Координаты", pause: "Вы: пауза", resume: "Вы: возобновить",
+        frames: "Фреймы", screen_point: "Координаты", pause: "Вы выключили Claude", resume: "Вы включили Claude", "pause (session)": "Вы: пауза этой задачи",
         "rule allow": "Вы: сайт разрешён", "rule ask": "Вы: спрашивать", "rule block": "Вы: сайт запрещён",
         "touchID on": "Вы: Touch ID вкл", "touchID off": "Вы: Touch ID выкл", "redact on": "Вы: скрытие вкл", "redact off": "Вы: скрытие выкл", "record on": "Вы: запись сессии вкл", "record off": "Вы: запись сессии выкл", "recordAll on": "Вы: запись всех сессий вкл", "recordAll off": "Вы: запись всех сессий выкл",
         ok: "", denied: "отказано", paused: "на паузе", cancelled: "отменено", error: "ошибка", user: "", chars: " симв." }
@@ -30,7 +30,7 @@ function journalRow(e, ru, withHost, onOpen) {
         screenshot: "Screenshot", fullpage_screenshot: "Full-page screenshot", screenshot_element: "Element screenshot", ocr: "OCR",
         eval: "Ran code", eval_page: "Ran code", cookies: "Cookies", storage: "Storage", upload_file: "Uploaded file",
         history: "Back/forward", console: "Console", network: "Network", dialog: "Dialogs", guide: "Guide", save_pdf: "Saved PDF", resize: "Window size",
-        frames: "Frames", screen_point: "Screen point", pause: "You: pause", resume: "You: resume",
+        frames: "Frames", screen_point: "Screen point", pause: "You turned Claude off", resume: "You turned Claude on", "pause (session)": "You: this task paused",
         "rule allow": "You: site allowed", "rule ask": "You: ask", "rule block": "You: site blocked",
         "touchID on": "You: Touch ID on", "touchID off": "You: Touch ID off", "redact on": "You: masking on", "redact off": "You: masking off", "record on": "You: session recording on", "record off": "You: session recording off", "recordAll on": "You: record every session on", "recordAll off": "You: record every session off",
         ok: "", denied: "refused", paused: "paused", cancelled: "cancelled", error: "error", user: "", chars: " chars" };
@@ -56,8 +56,6 @@ function journalRow(e, ru, withHost, onOpen) {
 const $ = (id) => document.getElementById(id);
 // Icons in the style of SF Symbols: line drawings, 1.6 pt, round caps; white on a coloured rounded square in rows.
 const ICONS = {
-  stop: '<rect x="4" y="4" width="8" height="8" rx="1.6" fill="currentColor" stroke="none"/>',
-  pause: '<rect x="4" y="3" width="2.4" height="10" rx=".8" fill="currentColor" stroke="none"/><rect x="9.6" y="3" width="2.4" height="10" rx=".8" fill="currentColor" stroke="none"/>',
   play: '<path d="M5 3.4v9.2c0 .5.5.8.9.5l7-4.6c.4-.2.4-.8 0-1l-7-4.6C5.5 2.6 5 2.9 5 3.4z" fill="currentColor" stroke="none"/>',
   finger: '<path d="M4.6 5.2A4 4 0 0 1 12 7v1.6"/><path d="M3.6 9.6c.4-.9.6-1.8.6-2.6"/><path d="M6.2 13.2c.9-1.4 1.6-3.2 1.6-5.6a.8.8 0 0 1 1.6 0c0 .7 0 1.3-.1 1.9"/><path d="M10.4 12.6c.6-1 1-2.2 1.3-3.4"/><path d="M5.6 8.6c0-.4.1-.7.1-1.1a2.4 2.4 0 0 1 4.6-.9"/>',
   eyeOff: '<path d="M2.2 8s2.2-4.2 5.8-4.2S13.8 8 13.8 8s-2.2 4.2-5.8 4.2S2.2 8 2.2 8z"/><circle cx="8" cy="8" r="1.9"/><path d="M2.8 2.8l10.4 10.4"/>',
@@ -70,7 +68,6 @@ const ICONS = {
   chev: '<path d="M6 3.6 10.4 8 6 12.4"/>',
   check: '<path d="M3.6 8.4 6.6 11.4 12.4 5"/>',
   warn: '<path d="M8 2.8 14 13H2L8 2.8z"/><path d="M8 6.8v2.8"/><circle cx="8" cy="11.3" r=".4" fill="currentColor"/>',
-  hand: '<path d="M5.4 8.6V4a1 1 0 0 1 2 0v3.4M7.4 7V3a1 1 0 0 1 2 0v4M9.4 7.2V4a1 1 0 0 1 2 0v5.4c0 2.4-1.6 4-3.8 4-1.6 0-2.6-.8-3.4-2.2L2.8 8.6a1 1 0 0 1 1.7-1l.9 1"/>',
   key: '<circle cx="5.4" cy="10.6" r="2.6"/><path d="M7.3 8.7 12.8 3.2M10.8 5.2l1.6 1.6M9.4 6.6l1.2 1.2"/>',
 };
 function icon(name, size = 16) {
@@ -155,12 +152,11 @@ function diag(s) {
 function draw(s) {
   try { drawInner(s); } catch (e) {
     $("state").textContent = (ru ? "Ошибка поп-апа: " : "Popup error: ") + (e && e.message || e);
-    $("dot").className = "dot off";
+    $("dot").className = "dot none";
   }
 }
 function drawInner(s) {
   const off = !s || s.offline, d = (s && s.diag) || {};
-  if (!$("logo").firstChild) $("logo").append(icon("hand", 18));
   $("moreT").textContent = T.gMore;
   summary("jds", "clock", "#5e5ce6", T.jn); summary("uds", "film", "#bf5af2", T.recs);
   summary("rds", "sliders", "#30a14e", T.rules); summary("dgs", "info", "#8e8e93", T.dg);
@@ -168,26 +164,26 @@ function drawInner(s) {
   $("rec").style.display = !off && s.recording ? "" : "none";
   $("rec").innerHTML = ""; $("rec").append(icon("rec", 12), T.recNow.replace(/^●\s*/, ""));
   diag(s);
-  $("dot").className = "dot " + (off ? "" : s.paused ? "off" : "on");
-  const k = s && s.pauseKind;
+  const k = s && s.pauseKind, offAll = !!(s && s.paused && k === "all");
+  // The dot: working, this task paused, Claude turned off, or no server. The state is always said in words too.
+  $("dot").className = "dot " + (off ? "none" : offAll ? "off" : k === "session" ? "pause" : "on");
   $("state").textContent = off ? (s && s.noAnswer ? T.noAnswer : T.off) : k === "all" ? T.paused : k === "session" ? T.pausedTask : k === "stop" ? T.stopped : s.busy ? T.busy : T.on;
-  $("stop").style.display = !off && s.busy && k !== "stop" && k !== "all" ? "" : "none";
-  $("stop").innerHTML = ""; $("stop").append(icon("stop", 12), T.stop);
-  $("stop").onclick = async () => draw(await send({ ui: "stop" }));
-  $("pause").style.display = off ? "none" : "";
-  $("pause").innerHTML = "";
-  $("pause").append(icon(s && s.paused ? "play" : "pause", 12), !(s && s.paused) ? T.pause : k === "all" ? T.resume : T.resumeTask);
-  $("pause").title = !(s && s.paused) ? T.offHint : k === "all" ? T.onHint : "";
-  $("pause").className = s && s.paused ? "res" : "";
-  $("pause").onclick = async () => { $("pause").disabled = true; $("pause").textContent = "…"; try { draw(await send({ ui: s.paused ? "resume" : "pause" })); } finally { $("pause").disabled = false; } };
+  $("hint").style.display = off ? "" : "none"; $("hint").textContent = off ? T.hint : "";
+  // The switch is Claude on / off for every task (a pause for everyone). Pause and Stop of one task are on its pill only.
+  const sw1 = $("onoff");
+  $("onoffW").style.display = off ? "none" : "";
+  sw1.checked = !offAll; sw1.setAttribute("aria-label", T.onoffAria); $("onoffW").title = offAll ? T.onHint : T.offHint;
+  sw1.onchange = async () => { const want = sw1.checked; sw1.disabled = true; try { draw(await send({ ui: want ? "resume" : "pause" })); } finally { sw1.disabled = false; } };
   $("site").style.display = off || !host ? "none" : "";
   $("siteL").textContent = T.site; $("host").textContent = host;
-  $("seg").innerHTML = "";
+  $("seg").innerHTML = ""; $("seg").setAttribute("role", "radiogroup");
   for (const r of ["allow", "ask", "block"]) {
     const e = document.createElement("span");
     e.textContent = T[r];
     if (!off && s.rule === r) e.className = "a " + r;
+    e.setAttribute("role", "radio"); e.setAttribute("aria-checked", !off && s.rule === r ? "true" : "false"); e.tabIndex = 0;
     e.onclick = async () => draw(await send({ ui: "rule", rule: r }));
+    e.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); e.click(); } };
     $("seg").append(e);
   }
   const box = $("groups"); box.innerHTML = "";
@@ -260,11 +256,13 @@ async function drawRecs() {
     const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-\d\d_(.+)\.mp4$/.exec(f.file);
     const n = document.createElement("span"); n.className = "n";
     n.textContent = m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " — " + m[6] : f.file;
-    const sz = document.createElement("span"); sz.className = "s"; sz.textContent = (f.size / 1048576).toFixed(1) + T.mb;
-    const a = document.createElement("a"); a.textContent = T.open; a.onclick = () => send({ ui: "open", file: f.file });
-    const sh = document.createElement("a"); sh.className = "sh"; sh.append(icon("share", 17)); sh.title = T.share + ": " + T.shareTip; sh.setAttribute("aria-label", T.share); sh.setAttribute("role", "button"); sh.tabIndex = 0; sh.onclick = () => send({ ui: "share", file: f.file }); sh.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sh.click(); } };
-    row.append(n, sz, a, sh); box.append(row);
+    row.title = (f.size / 1048576).toFixed(1) + T.mb;
+    const a = document.createElement("a"); a.className = "bt"; a.append(icon("play", 16)); a.title = T.openRec; a.setAttribute("aria-label", T.openRec); a.setAttribute("role", "button"); a.tabIndex = 0; a.onclick = () => send({ ui: "open", file: f.file });
+    const sh = document.createElement("a"); sh.className = "bt"; sh.append(icon("share", 17)); sh.title = T.share + ": " + T.shareTip; sh.setAttribute("aria-label", T.share); sh.setAttribute("role", "button"); sh.tabIndex = 0; sh.onclick = () => send({ ui: "share", file: f.file });
+    for (const x of [a, sh]) x.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); x.click(); } };
+    row.append(n, a, sh); box.append(row);
   }
+  if (!(r && r.offline)) { const kp = document.createElement("p"); kp.textContent = T.keep; box.append(kp); }
   const fo = document.createElement("button"); fo.textContent = T.folder; fo.style.marginTop = "6px"; fo.onclick = () => send({ ui: "open" });
   box.append(fo);
 }

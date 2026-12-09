@@ -1,19 +1,40 @@
 -- Claude in Safari: guided signing with YOUR OWN free Apple Development certificate (native macOS dialogs).
--- TEMPLATE: tools/gen_wizard.py fills the double-at placeholders per language and writes build/wizards/sign-wizard.<lang>.applescript
--- Build: python3 tools/gen_wizard.py && osacompile -o "<name>.app" build/wizards/sign-wizard.<lang>.applescript
--- Test mode (no clicks): CIS_TEST=1 [CIS_APP=/path/to/app] [CIS_IDENTITY_FILTER=...] osascript build/wizards/sign-wizard.<lang>.applescript
-property T : "@@title@@"
+-- TEMPLATE: tools/gen_wizard.py turns every "@@key@@" into a lookup of that string in the language of the system (tools/i18n/wizard/<lang>.json)
+-- and fills in the language list and the lookup handler. Build: python3 tools/gen_wizard.py && osacompile -o "<name>.app" build/wizards/sign-wizard.applescript
+-- Language check: CIS_TEST=lang [CIS_LANG=ru] prints the language and a few strings. Test mode (no clicks): CIS_TEST=1 [CIS_LANG=ru] [CIS_APP=/path/to/app] [CIS_IDENTITY_FILTER=...] osascript build/wizards/sign-wizard.applescript
+property lang : "en"
+property langs : {@@LANGS@@}
+property T : ""
 property appName : "Claude in Safari.app"
 property testMode : false
 property idFilter : "Apple Development"
-property bCancel : "@@btn_cancel@@"
-property bStart : "@@btn_start@@"
-property bCheck : "@@btn_check@@"
-property bStore : "@@btn_store@@"
-property bXcode : "@@btn_xcode@@"
-property bSign : "@@btn_sign@@"
-property bDone : "@@btn_done@@"
-property bOpenApp : "@@btn_open_app@@"
+property bCancel : ""
+property bStart : ""
+property bCheck : ""
+property bStore : ""
+property bXcode : ""
+property bSign : ""
+property bDone : ""
+property bOpenApp : ""
+
+on pickLang()
+	set want to getEnv("CIS_LANG")
+	if want is "" then
+		try
+			set want to do shell script "defaults read -g AppleLanguages | tr -d '() \"\n'"
+		end try
+	end if
+	set AppleScript's text item delimiters to ","
+	set codes to text items of want
+	set AppleScript's text item delimiters to ""
+	repeat with c in codes
+		set code to (do shell script "printf %s " & quoted form of (c as text) & " | cut -c1-2 | tr 'A-Z' 'a-z'")
+		if langs contains code then return code
+	end repeat
+	return "en"
+end pickLang
+
+@@HANDLER@@
 
 on getEnv(varName)
 	try
@@ -63,7 +84,18 @@ on fixIntermediate()
 end fixIntermediate
 
 on run
+	set lang to pickLang()
+	set T to my s("title")
+	set bCancel to my s("btn_cancel")
+	set bStart to my s("btn_start")
+	set bCheck to my s("btn_check")
+	set bStore to my s("btn_store")
+	set bXcode to my s("btn_xcode")
+	set bSign to my s("btn_sign")
+	set bDone to my s("btn_done")
+	set bOpenApp to my s("btn_open_app")
 	set testMode to (getEnv("CIS_TEST") is not "")
+	if getEnv("CIS_TEST") is "lang" then return lang & ": " & T & " | " & bStart & " | " & my s("progress") -- language check, no dialogs
 	if getEnv("CIS_IDENTITY_FILTER") is not "" then set idFilter to getEnv("CIS_IDENTITY_FILTER")
 	try
 		-- the user may spend a long time in Xcode / App Store: without this AppleScript aborts any call after 2 minutes (error -1712)

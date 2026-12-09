@@ -1,0 +1,68 @@
+{
+ "html_lang": "en",
+ "title": "Claude in Safari — let Claude drive your real Safari (MCP, unofficial)",
+ "desc": "Unofficial Safari Web Extension + local MCP server: Claude or any MCP client reads pages, clicks, types, takes screenshots, runs OCR and JavaScript in your real Safari.",
+ "og": "Safari extension + local MCP server: Claude works in your real Safari, with Touch ID on risky actions, personal-data masking and session recordings.",
+ "lead": "A Safari Web Extension plus a local MCP server that lets Claude, or any MCP client, work in your real Safari, the way \"Claude in Chrome\" works in Chrome.",
+ "dl": "Download DMG",
+ "guide": "Full guide",
+ "guide_url": "https://github.com/KLon777/claude-in-safari/blob/main/README.md",
+ "note": "<b>Unofficial project.</b> Not affiliated with or endorsed by Anthropic. The extension gives an MCP client control of your <i>real</i> Safari sessions: enable it only if you understand that.",
+ "alt": "Claude reading a page in Safari",
+ "alt_full": "Full-page screenshot",
+ "h_can": "What it can do",
+ "h_inst": "Install",
+ "grid": [
+  [
+   "Tabs",
+   "list, open, close, navigate, history, frames"
+  ],
+  [
+   "Read",
+   "accessibility snapshot with refs, page text, reader mode, shadow DOM, iframes (cross-origin too)"
+  ],
+  [
+   "Act",
+   "click, double/right click, hover, type, keys, forms, scroll, drag and drop, dialogs, wait"
+  ],
+  [
+   "See",
+   "screenshots (page, full page, one element), PDF, on-device OCR (Apple Vision, ru+en)"
+  ],
+  [
+   "Files and data",
+   "upload files to a page, cookies, localStorage and sessionStorage (asks you every time)"
+  ],
+  [
+   "Debug",
+   "console, fetch/XHR log, JavaScript in the extension or page world"
+  ],
+  [
+   "Touch ID",
+   "passwords, cards, payments, deletions and access changes need your fingerprint; no answer means no, whoever asked"
+  ],
+  [
+   "Masking",
+   "e-mails, phones, cards, IBANs, addresses and names are hidden on your Mac before Claude sees the page or screenshot"
+  ],
+  [
+   "Control",
+   "a pill on the page with Pause and Stop, a window of its own, toolbar popup with the action log"
+  ],
+  [
+   "Recording",
+   "one MP4 per task with a caption for each step; another agent can replay it"
+  ],
+  [
+   "Private",
+   "everything stays on 127.0.0.1; Origin check and token protect the port; site block list and confirmations"
+  ]
+ ],
+ "steps": [
+  "Download <code>Claude-in-Safari.dmg</code> from <a href=\"{REL}\">Releases</a> and open it.",
+  "Run <b>Sign with my certificate</b> (right-click &rarr; Open if macOS blocks it): the wizard copies the app to Applications, guides you through a free Apple Development certificate (Xcode + your Apple ID), signs everything with it (the server for Claude is inside the app). Without a certificate use Safari &rarr; Develop &rarr; Allow Unsigned Extensions (repeat after each Safari restart).",
+  "Safari &rarr; Settings &rarr; Extensions: enable <b>Claude in Safari</b> and allow all websites.",
+  "Restart Claude Desktop once: the server <b>Claude in Safari</b> is already in its config. Later updates need no restart."
+ ],
+ "foot": "\"Claude\" is a trademark of Anthropic."
+}

@@ -28,12 +28,13 @@ struct Policy {
     var tileWindows = true
     var confirmFields = "secret"
     var confirmMoney = true
+    var confirmForeignTabs = true // a tab Claude did not open itself needs the person's Touch ID before Claude reads or works in it
     var isEmpty: Bool { blocked.isEmpty && confirm.isEmpty && !confirmAll }
 }
 
 let defaultPolicyText = """
 {
-  "_help": "blocked: Claude cannot use these sites at all. confirm: Claude asks you before acting there. confirmAll: ask on every site. allowSensitive: sites where cookies/storage/file upload need no question (otherwise they are always asked). redact: sites where names, e-mails, phones, card numbers, IBANs and addresses are masked on this Mac before Claude sees the page text or screenshot ('*' = every site); redactKinds narrows that to some of: email, phone, card, iban, address, name. touchID: confirmations use Touch ID (or the Mac password) instead of the dialog, so nothing on the screen can approve them. recordAll: record every session Claude works (a replay video per task in ~/.claude-in-safari/recordings); recordStep: seconds each step is shown in it. confirmFields: before Claude types into a sensitive field it asks you (Touch ID with touchID on), once per site per task: 'secret' (passwords, cards, codes, ID numbers; the default), 'all' (also names, e-mail, phones, addresses, birth dates) or 'off'; on bank and payment pages every time. confirmMoney: a click on pay, buy, order, transfer or delete asks you every time (true by default). 'example.com' also matches subdomains. Changes apply immediately.",
+  "_help": "blocked: Claude cannot use these sites at all. confirm: Claude asks you before acting there. confirmAll: ask on every site. allowSensitive: sites where cookies/storage/file upload need no question (otherwise they are always asked). redact: sites where names, e-mails, phones, card numbers, IBANs and addresses are masked on this Mac before Claude sees the page text or screenshot ('*' = every site); redactKinds narrows that to some of: email, phone, card, iban, address, name. touchID: confirmations use Touch ID (or the Mac password) instead of the dialog, so nothing on the screen can approve them. recordAll: record every session Claude works (a replay video per task in ~/.claude-in-safari/recordings); recordStep: seconds each step is shown in it. confirmFields: before Claude types into a sensitive field it asks you (Touch ID with touchID on), once per site per task: 'secret' (passwords, cards, codes, ID numbers; the default), 'all' (also names, e-mail, phones, addresses, birth dates) or 'off'; on bank and payment pages every time. confirmMoney: a click on pay, buy, order, transfer or delete asks you every time (true by default). confirmForeignTabs: a tab Claude did not open itself (yours, or left from an earlier session) is shown to Claude by title and site only, and it needs your Touch ID (or Mac password) before Claude reads or works in it, once per tab (true by default). 'example.com' also matches subdomains. Changes apply immediately.",
   "blocked": [],
   "confirm": [],
   "confirmAll": false,
@@ -45,7 +46,8 @@ let defaultPolicyText = """
   "recordStep": 1.5,
   "tileWindows": true,
   "confirmFields": "secret",
-  "confirmMoney": true
+  "confirmMoney": true,
+  "confirmForeignTabs": true
 }
 
 """
@@ -69,7 +71,7 @@ func loadPolicy() -> (Policy, String?) {
     return (Policy(blocked: list("blocked"), confirm: list("confirm"), confirmAll: o["confirmAll"] as? Bool ?? false, allowSensitive: list("allowSensitive"), redact: list("redact"), redactKinds: list("redactKinds"), touchID: o["touchID"] as? Bool ?? false,
                    recordAll: o["recordAll"] as? Bool ?? false, recordStep: o["recordStep"] as? Double ?? 1.5, tileWindows: o["tileWindows"] as? Bool ?? true,
                    confirmFields: ["secret", "all", "off"].contains(o["confirmFields"] as? String ?? "") ? o["confirmFields"] as! String : "secret",
-                   confirmMoney: o["confirmMoney"] as? Bool ?? true), nil)
+                   confirmMoney: o["confirmMoney"] as? Bool ?? true, confirmForeignTabs: o["confirmForeignTabs"] as? Bool ?? true), nil)
 }
 
 func hostOf(_ url: String?) -> String {
@@ -152,7 +154,33 @@ func askUser(host: String, action: String, _ k: @escaping (String) -> Void) {
 }
 
 /// Decides before a tool call is forwarded: the site rules, then the question about sensitive fields and actions.
+// A tab Claude did not open itself is the person's (or an earlier session's): the extension says so, and the person has to agree once per tab.
+let TAB_GATE_SKIP: Set<String> = ["safari_tabs", "safari_new_tab", "safari_guide", "safari_wait_for_user"]
+let TAB_DENIED_MESSAGE = "The user did not allow Claude to use this tab (Claude did not open it). Nothing was done. Open a new tab with safari_new_tab, or ask the user which tab to use and tell them to allow it."
+func tabGate(_ name: String, _ args: [String: Any], _ done: @escaping (Bool, String) -> Void) {
+    if TAB_GATE_SKIP.contains(name) { return done(true, "") }
+    var p: [String: Any] = ["__agent": agentID]
+    if let t = args["tabId"] { p["tabId"] = t }
+    call("tab_gate", p, timeout: 5) { r in Q.async {
+        // No answer (extension away, or nothing to ask): the call goes on and fails or succeeds as before; the extension's own guard still applies.
+        guard case .success(let v) = r, let need = (v as? [String: Any])?["needs"] as? [String: Any], let id = need["id"] else { return done(true, "") }
+        let grant = { call("grant_tab", ["tabId": id, "__agent": agentID], timeout: 5) { _ in done(true, "") } }
+        if !loadPolicy().0.confirmForeignTabs { return grant() }
+        let clean = { (x: String, n: Int) -> String in String(x.replacingOccurrences(of: "\n", with: " ").prefix(n)) }
+        let title = clean(need["title"] as? String ?? "", 60), host = clean(need["host"] as? String ?? "", 60)
+        let ru = (ProcessInfo.processInfo.environment["CIS_LANG"] ?? (Locale.preferredLanguages.first ?? "en")).lowercased().hasPrefix("ru")
+        let reason = ru ? "Claude хочет работать во вкладке, которую открыл не он: «\(title)» (\(host))" : "Claude wants to use a tab it did not open: \"\(title)\" (\(host))"
+        confirmOwner(reason) { ok in Q.async { ok ? grant() : done(false, TAB_DENIED_MESSAGE) } }
+    } }
+}
+
 func policyCheck(_ name: String, _ args: [String: Any], _ done: @escaping (Verdict) -> Void) {
+    tabGate(name, args) { ok, why in
+        if !ok { return done(.deny(why)) }
+        policyCheckAfterGate(name, args, done)
+    }
+}
+func policyCheckAfterGate(_ name: String, _ args: [String: Any], _ done: @escaping (Verdict) -> Void) {
     sitePolicyCheck(name, args) { v in
         guard case .allow = v else { return done(v) }
         switch name {

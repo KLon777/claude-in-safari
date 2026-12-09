@@ -6,7 +6,7 @@ import Network
 import CryptoKit
 import Security
 
-let SERVER_VERSION = "1.2.3"
+let SERVER_VERSION = "1.3.0"
 let port = UInt16(ProcessInfo.processInfo.environment["SAFARI_CLAUDE_PORT"] ?? "") ?? 18765
 let NOT_CONNECTED = "Safari extension is not connected. Open Safari and enable 'Claude for Safari' (Safari > Settings > Extensions)."
 let Q = DispatchQueue(label: "claude-safari-server")
@@ -301,6 +301,8 @@ func textResult(_ v: Any?, error: Bool = false) -> [String: Any] {
 }
 
 func handle(_ line: String) {
+    // The client gave up on a request (its own timeout, or the person stopped it): a call waiting on a pause must not run later.
+    if let c = parse(Data(line.utf8)), c["method"] as? String == "notifications/cancelled", let rid = (c["params"] as? [String: Any])?["requestId"] { cancelledRequests.insert("\(rid)"); return }
     guard let o = parse(Data(line.utf8)), let method = o["method"] as? String, let id = o["id"] else { return } // notifications need no reply
     let params = o["params"] as? [String: Any] ?? [:]
     switch method {
@@ -311,6 +313,7 @@ func handle(_ line: String) {
     case "tools/call":
         let name = params["name"] as? String ?? ""
         guard let m = methodFor[name] else { return reply(id, result: textResult("Unknown tool: " + name, error: true)) }
+        if name == "safari_wait_for_user" { return waitForUser(id) { text, isErr in if text != "cancelled" { reply(id, result: textResult(text, error: isErr)) } } } // not a page action: no policy, no journal
         var jargs = params["arguments"] as? [String: Any] ?? [:]
         // Every answer to a tool call also goes into the action journal (Journal.swift).
         let t0 = Date()
@@ -321,12 +324,12 @@ func handle(_ line: String) {
         func fin(_ r: [String: Any]) { inflight -= 1; if name == "safari_new_tab", r["isError"] as? Bool != true { tileNow() }; reply(id, result: r); journalTool(name, jargs, r, ms: Int(Date().timeIntervalSince(t0) * 1000), step: tok) }
         if Date().timeIntervalSince1970 - (lastCallAt ?? 0) > 60 { markTilePending() } // a new piece of work: the windows are laid out once Claude's own window is open (its first new tab), never over the person's windows
         lastCallAt = Date().timeIntervalSince1970
-        // Paused: the pill shows it on the page the person sees, and the call waits up to 30 s for them to resume.
+        // Paused: the pill shows it on the page the person sees, and the call waits up to 50 s for them to resume.
         if isStopped() {
             if let u = activePausedURL(agentID) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) } // still this task
             return fin(textResult(STOPPED_MESSAGE, error: true))
         }
-        if isPaused() { return waitResume { ok in ok ? proceed() : fin(textResult(isStopped() ? STOPPED_MESSAGE : PAUSED_MESSAGE, error: true)) } }
+        if isPaused() { return waitResume(id) { ok in ok ? proceed() : fin(textResult(isStopped() ? STOPPED_MESSAGE : PAUSED_MESSAGE, error: true)) } }
         proceed()
         func proceed() {
         writeStatus()

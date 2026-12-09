@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "${1:-}" = "--no-build" ] || zsh tools/build_release.sh en >/dev/null
 T="$(mktemp -d)"; trap 'hdiutil detach "$T/mnt" >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
-mkdir "$T/mnt"; hdiutil attach -nobrowse -readonly -mountpoint "$T/mnt" dist/Claude-in-Safari-en.dmg >/dev/null
+mkdir "$T/mnt"; hdiutil attach -nobrowse -readonly -mountpoint "$T/mnt" dist/Claude-in-Safari.dmg >/dev/null
 cp -R "$T/mnt/Claude in Safari.app" "$T/"
 hdiutil detach "$T/mnt" >/dev/null
 bash tools/sign-app.command --app "$T/Claude in Safari.app" >/dev/null 2>&1

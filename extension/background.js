@@ -59,6 +59,9 @@ async function resolveTab(p) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const brief = (t) => ({ id: t.id, windowId: t.windowId, active: t.active, title: t.title, url: t.url });
+// A tab Claude did not open: title and site only (a path or query can carry a token); the person allows it before Claude reads or works in it.
+const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ""; } };
+const briefForeign = (t) => ({ id: t.id, windowId: t.windowId, active: t.active, title: t.title, host: hostOf(t.url), foreign: true });
 
 function waitComplete(tabId, timeout = 30000) {
   return new Promise((resolve) => {
@@ -159,10 +162,13 @@ async function handleInner(method, p) {
   switch (method) {
     case "tabs": {
       const tabs = await api.tabs.query({});
-      return tabs.map(brief);
+      const me = agentOf(p && p.__agent);
+      return tabs.map((t) => (me.own.has(t.id) ? brief(t) : briefForeign(t)));
     }
-    case "tab_info":
-      return brief(await resolveTab(p));
+    case "tab_info": {
+      const t = await resolveTab(p);
+      return agentOf(p && p.__agent).own.has(t.id) ? brief(t) : briefForeign(t);
+    }
     case "new_tab": {
       // Claude works in one Safari window of its own, apart from the person's windows: the first new tab opens it, every later
       // new tab (of any agent) is a tab in it, and it is opened again if it was closed. One at a time, so two agents never open two windows.
@@ -534,7 +540,16 @@ async function handle(method, p) {
     if (v) api.tabs.sendMessage(v.id, { method: "agent_mark", params: { on: true } }).catch(() => {});
     return true;
   }
+  // The server asks before it runs a tool on a tab Claude did not open (tab_gate), and tells us when the person allowed it (grant_tab).
+  if (method === "tab_gate" || method === "grant_tab") {
+    let t = null;
+    try { t = await resolveTab(p); } catch {}
+    const me = agentOf(ag);
+    if (method === "grant_tab") { if (t) me.own.add(t.id); return true; }
+    return t && !me.own.has(t.id) ? { needs: { id: t.id, title: t.title || "", host: hostOf(t.url) } } : { ok: true };
+  }
   if (GATED_META.has(method)) {
+    if ((method === "close_tab" || method === "activate") && p && p.tabId != null && !agentOf(ag).own.has(p.tabId)) throw new Error("This tab was not opened by Claude: the person has to allow it first (the server asks)."); // enforcement, in case a call got here without the question
     await gate(null, ag);
     let r;
     try {
@@ -554,6 +569,7 @@ async function handle(method, p) {
   if (me.lost && Date.now() - me.last > IDLE_MS) { me.lost = false; me.own.clear(); } // a new task: the start countdown asks
   if (me.lost && !(t && me.own.has(t.id)))
     throw new Error("The tab Claude was working in was closed. Claude does not switch to another tab on its own: open a new tab with safari_new_tab, or ask the user which tab to use.");
+  if (t && !me.own.has(t.id)) throw new Error("This tab was not opened by Claude: the person has to allow it first (the server asks).");
   await gate(t, ag);
   const mark = (on) => (t ? api.tabs.sendMessage(t.id, { method: "agent_mark", params: { on, what: method } }).catch(() => {}) : Promise.resolve());
   if (t) { markTab = t.id; me.work = t.id; tabAgent.set(t.id, String(ag || "")); }

@@ -143,7 +143,7 @@ const run = (method) => async (args) => {
   catch (e) { return { isError: true, ...text(e.message) }; }
 };
 
-const server = new McpServer({ name: "Claude in Safari", version: "1.2.3" });
+const server = new McpServer({ name: "Claude in Safari", version: "1.3.0" });
 const frame = z.number().optional().describe("Frame id from safari_frames; omit for the top page (child frames are separate documents, so refs and queries apply to one frame at a time)");
 const tabId = z.number().optional().describe("Tab id from safari_tabs; defaults to the active tab");
 
@@ -180,6 +180,7 @@ server.tool("safari_fullpage_screenshot", "Screenshot of the whole page (scrolls
   }
 });
 server.tool("safari_eval_page", "Run JavaScript in the page's own world (sees window, page variables, frameworks). code is an expression, or a function body that may use return/await. Result must be JSON-serializable. Pages whose CSP forbids eval (GitHub, for example) answer with an EvalError: use safari_eval or safari_read_page there.", { code: z.string(), timeout: z.number().optional(), tabId, frame }, run("eval_page"));
+server.tool("safari_wait_for_user", "Wait while the user does something themselves in Safari (they paused Claude to sign in, for example). Call it when another tool says the user paused; it returns when they continue (read the page again, it may have changed), when they stop the task (stop and tell them), or after about 50 s with \"still paused\" (call it again).", {}, run("wait_for_user"));
 server.tool("safari_resize", "Resize the window that holds the tab (Claude's own window for tabs it opened; the user's windows are not touched unless the tab is theirs).", { width: z.number(), height: z.number(), tabId }, run("resize"));
 server.tool("safari_scroll", "Scroll by dx/dy pixels, or scroll a ref into view.", { dx: z.number().optional(), dy: z.number().optional(), ref: z.string().optional(), tabId, frame }, run("scroll"));
 server.tool("safari_eval", "Run JavaScript in the tab (isolated content-script world); the value of the last expression is returned and must be JSON-serializable.", { code: z.string(), tabId }, run("eval"));

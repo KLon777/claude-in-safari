@@ -1,11 +1,10 @@
 #!/bin/zsh
-# Builds dist/Claude-in-Safari-ru.dmg and dist/Claude-in-Safari-en.dmg: an ad-hoc signed app (no Apple account needed; users
-# re-sign it with the wizard or allow unsigned extensions, see README) with the MCP server (a Swift binary) inside it.
-# The two images differ only in language: wizard dialogs, window background, README.txt and the wizard's file name.
-# Usage: tools/build_release.sh [ru] [en]   (default: both)
+# Builds dist/Claude-in-Safari.dmg: an ad-hoc signed app (no Apple account needed; users re-sign it with the wizard or allow
+# unsigned extensions, see README) with the MCP server (a Swift binary) inside it. One image for every language: the wizard picks
+# its language at run time (tools/i18n/<lang>/wizard.json), README.txt holds every language (tools/i18n/<lang>/dmg-readme.txt, English first).
+# Usage: tools/build_release.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-LANGS=("$@"); [ ${#LANGS[@]} -eq 0 ] && LANGS=(ru en)
 COMMON="dist/common"
 rm -rf dist build-release && mkdir -p "$COMMON"
 
@@ -45,25 +44,28 @@ python3 tools/gen_wizard.py >/dev/null
 DMGBUILD="$(command -v dmgbuild || ls -t "$HOME"/Library/Python/*/bin/dmgbuild 2>/dev/null | head -1)"
 [ -x "$DMGBUILD" ] || { echo "dmgbuild not found: python3 -m pip install --user dmgbuild" >&2; exit 1; }
 
-for L in "${LANGS[@]}"; do
-  STAGE="dist/stage-$L"; RES="dist/dmg-res-$L"
-  mkdir -p "$STAGE" "$RES"
-  cp -R "$COMMON/Claude in Safari.app" "$STAGE/"
-  if [ "$L" = ru ]; then WIZ="Подписать своим сертификатом"; else WIZ="Sign with my certificate"; fi
-  osacompile -o "$STAGE/$WIZ.app" "build/wizards/sign-wizard.$L.applescript"
-  # Wizard icon: the applet icon and Assets.car (system scroll) must go, or Finder keeps the default; re-sign afterwards.
-  W="$STAGE/$WIZ.app"
-  cp tools/dmg/wizard.icns "$W/Contents/Resources/applet.icns"
-  /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$W/Contents/Info.plist" 2>/dev/null || true
-  rm -f "$W/Contents/Resources/Assets.car"
-  codesign --force -s - "$W"
-  cp "tools/dmg/README.$L.txt" "$STAGE/README.txt"
-  # DMG window with a drawn background (needs: python3 -m pip install --user dmgbuild)
-  swift tools/dmg/background.swift "$RES" "$L" >/dev/null
-  tiffutil -cathidpicheck "$RES/background.png" "$RES/background@2x.png" -out "$RES/background.tiff" 2>/dev/null
-  "$DMGBUILD" -s tools/dmg/settings.py -D stage="$PWD/$STAGE" -D res="$PWD/$RES" -D wizard="$WIZ" "Claude in Safari" "dist/Claude-in-Safari-$L.dmg" >/dev/null
-  rm -rf "$RES" "$STAGE"
-done
+STAGE="dist/stage"; RES="dist/dmg-res"; WIZ="Sign with my certificate"
+mkdir -p "$STAGE" "$RES"
+cp -R "$COMMON/Claude in Safari.app" "$STAGE/"
+osacompile -o "$STAGE/$WIZ.app" "build/wizards/sign-wizard.applescript"
+# Wizard icon: the applet icon and Assets.car (system scroll) must go, or Finder keeps the default; re-sign afterwards.
+W="$STAGE/$WIZ.app"
+cp tools/dmg/wizard.icns "$W/Contents/Resources/applet.icns"
+/usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$W/Contents/Info.plist" 2>/dev/null || true
+rm -f "$W/Contents/Resources/Assets.car"
+codesign --force -s - "$W"
+# One README.txt for all languages, in the order of tools/i18n/_meta.json (English first): tools/i18n/<lang>/dmg-readme.txt
+python3 - "$STAGE/README.txt" <<'PY'
+import json, os, sys
+I = "tools/i18n"; meta = json.load(open(I + "/_meta.json", encoding="utf-8"))
+parts = [open(p, encoding="utf-8").read().strip() + "\n" for p in (os.path.join(I, l, "dmg-readme.txt") for l in meta["order"]) if os.path.exists(p)]
+open(sys.argv[1], "w", encoding="utf-8").write(("\n" + "-" * 78 + "\n\n").join(parts))
+PY
+# DMG window with a drawn background (needs: python3 -m pip install --user dmgbuild)
+swift tools/dmg/background.swift "$RES" a >/dev/null
+tiffutil -cathidpicheck "$RES/background.png" "$RES/background@2x.png" -out "$RES/background.tiff" 2>/dev/null
+"$DMGBUILD" -s tools/dmg/settings.py -D stage="$PWD/$STAGE" -D res="$PWD/$RES" -D wizard="$WIZ" "Install Claude in Safari" "dist/Claude-in-Safari.dmg" >/dev/null
+rm -rf "$RES" "$STAGE"
 rm -rf "$COMMON"
 # The built copy must not stay registered with Safari/LaunchServices (it would shadow the installed extension).
 LSR=/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister

@@ -24,8 +24,8 @@ func removeAllPauses() { // the popup's Resume: everyone's
     for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where f.hasPrefix("paused.") { try? fm.removeItem(at: dir.appendingPathComponent(f)) }
 }
 func isPaused(_ agent: String? = agentID) -> Bool { activePausedURL(agent) != nil }
-// Two kinds of pause, one file. "session" (the pill, Space): for this piece of work only; it ends by itself after 5 minutes in
-// which no tool call came (a call refused while paused counts as one). Empty (the popup's "Pause for everyone", --pause, Esc):
+// Two kinds of pause, one file. "session" (the pill, Space): for this piece of work only; it ends (as a Stop) by itself after
+// PAUSE_KEEP (30 minutes) without a call: the agent's waiting calls (safari_wait_for_user) keep it alive, a forgotten pause ends. Empty (the popup's "Pause for everyone", --pause, Esc):
 // stays until resumed.
 // A third content, "stop" (the pill's or popup's Stop): the task is over. Its calls are refused at once, and the file goes away
 // after a quiet minute, so the next task starts normally.
@@ -37,6 +37,7 @@ func pauseKind(_ agent: String? = agentID) -> String? {
 func pauseSession(_ agent: String? = agentID) -> Bool { pauseKind(agent) == "session" }
 func isStopped(_ agent: String? = agentID) -> Bool { pauseKind(agent) == "stop" }
 let TASK_QUIET = 60.0 // the same quiet minute after which the pill goes away
+let PAUSE_KEEP = Double(ProcessInfo.processInfo.environment["CIS_PAUSE_KEEP"] ?? "") ?? 1800 // seconds a task pause lasts without any call of the agent
 /// Stop: ends the task now. Its waiting and later calls are refused, the recording is closed, windows go back, the pill says so.
 /// agent: the one whose task it is (the pill on its tab); nil = everyone's (the popup's Stop).
 func stopTask(_ why: String, agent: String? = agentID) {
@@ -50,19 +51,24 @@ func stopTask(_ why: String, agent: String? = agentID) {
 }
 func pauseTick() {
     guard let u = activePausedURL(agentID), let k = pauseKind(), k != "all", let m = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date,
-          Date().timeIntervalSince(m) > TASK_QUIET else { return }
-    // A task pause nobody resumed within the quiet minute: the task is stopped (said on the pill), never silently resumed.
+          Date().timeIntervalSince(m) > PAUSE_KEEP else { return }
+    // A task pause nobody resumed for PAUSE_KEEP: the task is stopped (said on the pill), never silently resumed.
     if k == "session" { return stopTask("expired") }
     try? FileManager.default.removeItem(at: u); writeStatus(force: true)
 }
-let PAUSE_WAIT = Int(ProcessInfo.processInfo.environment["CIS_PAUSE_WAIT"] ?? "") ?? 30 // seconds; tests make it short
-/// A call that finds the pause: shows the paused pill, then waits up to 30 s for the person to resume.
-func waitResume(_ done: @escaping (Bool) -> Void) {
+// One waiting call stays below the clients' own request timeout (about 60 s): a longer wait would be dropped by the client while the
+// server went on, and the action would then run after the person resumes, when nobody asked for it any more.
+let PAUSE_WAIT = Int(ProcessInfo.processInfo.environment["CIS_PAUSE_WAIT"] ?? "") ?? 50 // seconds; tests make it short
+/// Ids of the requests the client cancelled (notifications/cancelled): a call that waits on a pause gives up and does nothing.
+var cancelledRequests = Set<String>()
+/// A call that finds the pause: shows the paused pill, then waits up to PAUSE_WAIT s for the person to resume.
+func waitResume(_ reqID: Any? = nil, _ done: @escaping (Bool) -> Void) {
     if let u = activePausedURL(agentID) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) } // the session goes on
     writeStatus()
     call("show_paused", [String: Any](), timeout: 3) { _ in }
     var n = 0
     func tick() {
+        if let r = reqID, cancelledRequests.remove("\(r)") != nil { return done(false) }
         if isStopped() { return done(false) }
         if !isPaused() { return done(true) }
         n += 1
@@ -71,9 +77,32 @@ func waitResume(_ done: @escaping (Bool) -> Void) {
     }
     Q.asyncAfter(deadline: .now() + 0.5, execute: tick)
 }
+/// safari_wait_for_user: the agent waits for the person (who paused to sign in, for example) until they continue or stop the task.
+/// Each call waits up to PAUSE_WAIT s and says what happened; the agent calls it again while it says the person is still busy.
+func waitForUser(_ reqID: Any, _ done: @escaping (String, Bool) -> Void) {
+    func touch() { if let u = activePausedURL(agentID) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) } }
+    if isStopped() { touch(); return done(STOPPED_MESSAGE, true) }
+    if !isPaused() { return done(NOT_PAUSED_MESSAGE, false) }
+    touch(); writeStatus()
+    call("show_paused", [String: Any](), timeout: 3) { _ in }
+    var n = 0
+    func tick() {
+        if cancelledRequests.remove("\(reqID)") != nil { return done("cancelled", true) }
+        if isStopped() { return done(STOPPED_MESSAGE, true) }
+        if !isPaused() { return done(RESUMED_MESSAGE, false) }
+        n += 1
+        if n % 20 == 0 { touch() } // every 10 s: this pause is still being waited for
+        if n >= PAUSE_WAIT * 2 { return done(STILL_WAITING_MESSAGE, false) }
+        Q.asyncAfter(deadline: .now() + 0.5, execute: tick)
+    }
+    Q.asyncAfter(deadline: .now() + 0.5, execute: tick)
+}
 
 let STOPPED_MESSAGE = "The user stopped this task in Claude in Safari. Nothing was done. Do not retry: tell the user you stopped and wait for their next request."
-let PAUSED_MESSAGE = "Claude's access to Safari is paused by the user (the pause switch in Claude in Safari). Nothing was done. Ask the user to resume it."
+let PAUSED_MESSAGE = "The user paused Claude's access to Safari (they may need time, for example to sign in, or have turned Claude off). Nothing was done. Do not retry the action: call safari_wait_for_user, it returns when the user continues, or tells you that the task was stopped. If it says the user continued, the page may have changed: read it again before you act."
+let NOT_PAUSED_MESSAGE = "Not paused: nothing to wait for. Go on with your task."
+let RESUMED_MESSAGE = "The user continued. The page may have changed (they may have signed in or typed something): read it again before you act."
+let STILL_WAITING_MESSAGE = "Still paused: the user has not continued yet. Do nothing else; call safari_wait_for_user again."
 
 var statusWritePending = false
 

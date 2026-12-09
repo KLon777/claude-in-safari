@@ -1,0 +1,23 @@
+{
+ "title": "Claude in Safari — signing",
+ "err_title": "Error:",
+ "btn_cancel": "Cancel",
+ "btn_start": "Start",
+ "btn_check": "Check",
+ "btn_store": "Open App Store",
+ "btn_xcode": "Open Xcode",
+ "btn_sign": "Sign",
+ "btn_done": "Done",
+ "btn_open_app": "Open the app",
+ "intro": "This wizard signs the \"Claude in Safari\" app with your own free Apple Development certificate.\n\nIt copies the app (the server for Claude is already inside it) to Applications and signs all of it.\n\nYou need an Apple ID.",
+ "notfound_a": "'",
+ "notfound_b": "' not found next to the wizard.",
+ "xcode_step": "Step 1 of 2: install Xcode.\nIt is free (~10 GB) and only needed to obtain the certificate.",
+ "cert_step": "Step 2 of 2: create the certificate in Xcode.\n\n1. Xcode ➜ Settings… (⌘,) ➜ Apple Accounts\n2. Sign In… ➜ sign in with your Apple ID\n3. Select your account ➜ Manage Certificates…\n4. Bottom left \"+\" ➜ Apple Development\n\nThen click Check.\n\nWizard window hidden? Click its icon in the Dock.",
+ "err_no_xcode": "Xcode is not installed.",
+ "err_no_cert": "No certificate found.",
+ "notif_nocert": "Certificate not found yet",
+ "sign_ready": "Certificate found. The app (with its server) will be signed now.\nIf macOS asks for access to the key, choose Always Allow.",
+ "progress": "Signing…",
+ "done": "Done: the app, with its server, is signed with your certificate.\n\nThe server inside the app was added to Claude Desktop; restart Claude Desktop (⌘Q). Next: open the app ➜ Safari ➜ Settings ➜ Extensions ➜ enable \"Claude in Safari\" and allow all websites.\nThe certificate is valid for one year; run the wizard again after updating. The server's Accessibility permission is kept."
+}

@@ -44,6 +44,7 @@ class Ws:
         return json.loads(self.rd(n))
 
 LAST_STEP = [""]
+GRANTED = []
 def fake_extension(ws, broken_tab_info):
     def run():
         try:
@@ -61,6 +62,8 @@ def fake_extension(ws, broken_tab_info):
                 elif meth in ("new_tab", "navigate"):
                     u = p.get("url", "")
                     res = {"id": 9, "url": TABS[1] if u.endswith("/redirect") else u, "title": "N"}
+                elif meth == "tab_gate": res = {"needs": {"id": 77, "title": "Inbox\nsecret", "host": "mail.example"}} if p.get("tabId") == 77 else {"ok": True}
+                elif meth == "grant_tab": GRANTED.append(p.get("tabId")); res = True
                 elif meth == "upload_file": res = {"files": [{"name": f["name"], "mime": f["mime"], "len": len(f["data"])} for f in p["files"]], "ref": p.get("ref")}
                 elif meth == "get_text": res = {"text": PII_TEXT, "url": "https://news.example/a?to=jane.doe@example.com"}
                 elif meth == "ask_fill": res = {"answer": {"pwself": "filled", "pwno": "cancel"}.get(p.get("ref"), "claude")}
@@ -446,6 +449,25 @@ def main():
     open(s.home + "/.claude-in-safari/paused", "w").write("session")
     threading.Timer(0.5, lambda: os.remove(s.home + "/.claude-in-safari/paused")).start()
     e, t = s.tool("safari_click", tabId=2, ref="1"); check("pause: a waiting call goes on once resumed", not e, t)
+    # a tab Claude did not open: Touch ID once, then it is granted; a refusal does nothing
+    s2 = Srv({}, extra_env={"CIS_OWNER_ANSWER": "no"})
+    e, t = s2.tool("safari_get_text", tabId=77); check("foreign tab: refused without the person's yes", e and "did not allow" in t and not GRANTED, t); s2.close()
+    s2 = Srv({}, extra_env={"CIS_OWNER_ANSWER": "yes"})
+    e, t = s2.tool("safari_get_text", tabId=77); check("foreign tab: allowed with the person's yes, tab granted", not e and 77 in GRANTED, t); s2.close()
+    GRANTED.clear()
+    s2 = Srv({"confirmForeignTabs": False}, extra_env={"CIS_OWNER_ANSWER": "no"})
+    e, t = s2.tool("safari_get_text", tabId=77); check("foreign tab: switch off, goes on without a question", not e and 77 in GRANTED, t); s2.close()
+    # safari_wait_for_user: the agent waits for the person (one wait is CIS_PAUSE_WAIT s here, 50 s normally)
+    e, t = s.tool("safari_wait_for_user"); check("wait_for_user: not paused says so at once", not e and "Not paused" in t, t)
+    open(s.home + "/.claude-in-safari/paused", "w").write("session")
+    e, t = s.tool("safari_click", tabId=2, ref="1"); check("pause: a call that waits in vain points to safari_wait_for_user", e and "safari_wait_for_user" in t, t)
+    e, t = s.tool("safari_wait_for_user"); check("wait_for_user: still paused after one wait", not e and "Still paused" in t, t)
+    threading.Timer(0.4, lambda: os.remove(s.home + "/.claude-in-safari/paused")).start()
+    open(s.home + "/.claude-in-safari/paused", "w").write("session")
+    e, t = s.tool("safari_wait_for_user"); check("wait_for_user: returns when the person continues", not e and "continued" in t, t)
+    open(s.home + "/.claude-in-safari/paused.%d" % s.p.pid, "w").write("stop")
+    e, t = s.tool("safari_wait_for_user"); check("wait_for_user: a stopped task says stop", e and "stopped" in t, t)
+    os.remove(s.home + "/.claude-in-safari/paused.%d" % s.p.pid)
     env = dict(os.environ, HOME=s.home)
     subprocess.run([SERVER, "--pause"], env=env, capture_output=True)
     check("--pause creates the file", os.path.exists(s.home + "/.claude-in-safari/paused"))
