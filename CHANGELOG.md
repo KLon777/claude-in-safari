@@ -10,6 +10,7 @@ Clicks tell you what happened, errors come back at once.
 - **Ordinary page errors come back at once.** A stale ref, a `wait` that finds nothing or a missing element used to look like a silent page for 15-45 s, because Safari does not pass a rejected promise to the sender; they now return as errors.
 - **Clicks, drags and the policy check by x,y see the real page.** Safari's `elementFromPoint` also returns elements with `pointer-events: none`, so Claude's own overlay took the clicks and the confirmation check could look at the overlay instead of the button. The overlay is now skipped.
 - **A cleaner DMG window.** Two cards instead of three, no cropped bottom or scrollbar, the badge no longer covers an icon, Russian text fixed ("Программы"), and the app inside the image passes `codesign --verify --strict` (no hidden-extension flag on the bundles).
+- Spotlight no longer indexes the recordings folder (`.metadata_never_index`).
 
 ## 1.2.2
 
