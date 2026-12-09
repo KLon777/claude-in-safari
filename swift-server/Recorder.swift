@@ -371,6 +371,9 @@ func guideTool(_ args: [String: Any]) -> [String: Any] {
 private func recEnsureDir() {
     privately { try? FileManager.default.createDirectory(at: recordingsDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }
     try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: recordingsDir.path)
+    // Spotlight must not index the videos (their frames and captions would show up in search).
+    let noIndex = recordingsDir.appendingPathComponent(".metadata_never_index").path
+    if !FileManager.default.fileExists(atPath: noIndex) { privately { _ = FileManager.default.createFile(atPath: noIndex, contents: nil, attributes: [.posixPermissions: 0o600]) } }
 }
 
 private func recFinishLocked() {
