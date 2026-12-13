@@ -6,11 +6,13 @@ import Network
 import CryptoKit
 import Security
 
-let SERVER_VERSION = "1.3.0"
+let SERVER_VERSION = "1.3.1"
 let port = UInt16(ProcessInfo.processInfo.environment["SAFARI_CLAUDE_PORT"] ?? "") ?? 18765
 let NOT_CONNECTED = "Safari extension is not connected. Open Safari and enable 'Claude for Safari' (Safari > Settings > Extensions)."
 let Q = DispatchQueue(label: "claude-safari-server")
 let agentID = String(ProcessInfo.processInfo.processIdentifier)
+var sessionName = ProcessInfo.processInfo.environment["CIS_RESUME_SESSION"] ?? "" // the name the agent gave itself (safari_name_session): the chat's title, say
+var clientName = ProcessInfo.processInfo.environment["CIS_RESUME_CLIENT"] ?? "" // the MCP client's own name (initialize), shown on the pill when more than one agent works
 func log(_ s: String) { FileHandle.standardError.write(Data(("[safari-claude] " + s + "\n").utf8)) }
 let home = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory())
 func jsonData(_ o: Any, pretty: Bool = false) -> Data {
@@ -180,6 +182,7 @@ func onMessage(_ p: Peer, _ m: [String: Any]) {
         return log("Safari extension connected (\(exts.count) page(s))")
     }
     if m["ping"] != nil { return p.sendJSON(["ping": 1]) }
+    if m["tile"] != nil { guard p.viaExt else { return }; lastCallAt = Date().timeIntervalSince1970 /* the work has begun: this hub may not have served the call itself, and a stale time would put the windows back at once */; if !tiledRecently() { tileWindowsIfWanted() }; return } // the countdown tab is open: Safari and Claude Desktop are laid out now, not after the first call
     if m["rec"] != nil { guard p.viaExt else { return }; return recordFrame(m) } // session recording frames (Recorder.swift)
     if m["ui"] != nil { // toolbar popup, relayed by the extension only
         guard p.viaExt else { return }
@@ -275,7 +278,7 @@ func call(_ method: String, _ params: Any, timeout: Double = 45, _ done: @escapi
             Q.asyncAfter(deadline: .now() + timeout) { if let k = pending.removeValue(forKey: id) { k(.failure(MsgError(message: "Timed out: " + method))) } }
             // Which agent (this process = one MCP client) the call is from: the extension keeps one window and one set of tabs per agent.
             var tagged = params
-            if var d = params as? [String: Any] { d["__agent"] = agentID; tagged = d }
+            if var d = params as? [String: Any] { d["__agent"] = agentID; let who = sessionName.isEmpty ? clientName : sessionName; if !who.isEmpty { d["__agentName"] = who }; tagged = d }
             let msg: [String: Any] = ["id": id, "method": method, "params": tagged]
             if isHub { ext!.sendJSON(msg) } else { hubTask!.send(.string(String(decoding: jsonData(msg), as: UTF8.self))) { _ in } }
         }
@@ -307,12 +310,27 @@ func handle(_ line: String) {
     let params = o["params"] as? [String: Any] ?? [:]
     switch method {
     case "initialize":
+        clientName = String(((params["clientInfo"] as? [String: Any])?["name"] as? String ?? "").filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" || $0 == "." }.prefix(24))
         reply(id, result: ["protocolVersion": params["protocolVersion"] as? String ?? "2025-03-26", "capabilities": ["tools": ["listChanged": true]], "serverInfo": ["name": "Claude in Safari", "version": SERVER_VERSION]])
     case "ping": reply(id)
     case "tools/list": reply(id, result: ["tools": tools])
     case "tools/call":
         let name = params["name"] as? String ?? ""
         guard let m = methodFor[name] else { return reply(id, result: textResult("Unknown tool: " + name, error: true)) }
+        if name == "safari_name_session" { // only a label for the pill: no page action, no policy, no journal
+            let raw = (params["arguments"] as? [String: Any])?["name"] as? String ?? ""
+            sessionName = String(raw.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" || $0 == "." || $0 == "_" || $0 == "(" || $0 == ")" }.prefix(40)).trimmingCharacters(in: .whitespaces)
+            call("agent_name", ["name": sessionName], timeout: 3) { _ in }
+            return reply(id, result: textResult(sessionName.isEmpty ? "No name set." : "Named: " + sessionName))
+        }
+        if name == "safari_done" { // the work is over: the extension starts the return countdown at once (no page action, no policy, no journal)
+            call("work_done", [String: Any](), timeout: 5) { res in
+                var note = "Noted. If the windows were laid out, they go back in a few seconds."
+                if case .success(let v) = res, let n = (v as? [String: Any])?["note"] as? String { note = n }
+                reply(id, result: textResult(note))
+            }
+            return
+        }
         if name == "safari_wait_for_user" { return waitForUser(id) { text, isErr in if text != "cancelled" { reply(id, result: textResult(text, error: isErr)) } } } // not a page action: no policy, no journal
         var jargs = params["arguments"] as? [String: Any] ?? [:]
         // Every answer to a tool call also goes into the action journal (Journal.swift).
@@ -329,6 +347,7 @@ func handle(_ line: String) {
             if let u = activePausedURL(agentID) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) } // still this task
             return fin(textResult(STOPPED_MESSAGE, error: true))
         }
+        if pauseKind() == "off" { return fin(textResult(OFF_MESSAGE, error: true)) } // switched off in the popup: at once, no waiting
         if isPaused() { return waitResume(id) { ok in ok ? proceed() : fin(textResult(isStopped() ? STOPPED_MESSAGE : PAUSED_MESSAGE, error: true)) } }
         proceed()
         func proceed() {
@@ -406,7 +425,9 @@ func exeStamp() -> String { (try? FileManager.default.attributesOfItem(atPath: e
 let exeStart = exeStamp()
 func selfUpdateTick() {
     guard !exeStart.isEmpty, exeStamp() != exeStart, !exeStamp().isEmpty, inflight == 0, Date().timeIntervalSince1970 - (lastCallAt ?? 0) > 5 else { return }
+    recCloseAllAndWait() // the open recordings are finished first, not left empty
     hubListener?.cancel(); usleep(300_000)
+    setenv("CIS_RESUME_SESSION", sessionName, 1); setenv("CIS_RESUME_CLIENT", clientName, 1) // the names survive the restart (the new process never sees "initialize" again)
     var args = CommandLine.arguments; if !args.contains("--resumed") { args.append("--resumed") }
     var cargs: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
     execv(exePath, &cargs)

@@ -28,8 +28,12 @@ func windowsAllowed() -> Bool {
 private func axProbe() -> Bool {
     let p = Process(); p.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL; p.arguments = ["--ax-check"]
     p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    // Never waitUntilExit on the server queue: it spins a run loop there and can stay stuck for good (seen on a fresh install while the
+    // permission question was open), and with it the timer of every window return. A semaphore with a 2 s limit instead.
+    let done = DispatchSemaphore(value: 0)
+    p.terminationHandler = { _ in done.signal() }
     guard (try? p.run()) != nil else { return AXIsProcessTrusted() }
-    p.waitUntilExit()
+    if done.wait(timeout: .now() + 2) == .timedOut { p.terminate(); return false }
     return p.terminationStatus == 0
 }
 func axCheckCLI() -> Never { exit(AXIsProcessTrusted() ? 0 : 1) }
@@ -99,10 +103,22 @@ private func placeChecked(_ w: AXUIElement, _ r: CGRect) -> Bool {
     return false
 }
 
+/// The window to the front of everything: its app becomes the front one (Accessibility, then a plain activation), the window itself is raised.
+private func raiseWindow(_ w: AXUIElement, _ bundle: String) {
+    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { return }
+    AXUIElementSetAttributeValue(AXUIElementCreateApplication(app.processIdentifier), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    app.activate()
+    AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+    AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+}
 private var tilePending = false
 private let tileLock = NSLock()
 /// Lays the windows out once per piece of work, and only after the agent's own window is open, so the person's window is not resized first.
-func tileNow() { tileLock.lock(); let go = tilePending; tilePending = false; tileLock.unlock(); if go { tileWindowsIfWanted() } }
+func tileNow() { tileLock.lock(); let go = tilePending; tilePending = false; tileLock.unlock(); if go && !tiledRecently() { tileWindowsIfWanted() } }
+/// The layout is also done when the countdown tab opens (the extension asks the hub), before the first call ends: a mark in a file, because the call
+/// may be served by another server process than the hub, so neither lays the windows out a second time.
+let tiledMark = home.appendingPathComponent(".claude-in-safari/tiled")
+func tiledRecently() -> Bool { ((try? FileManager.default.attributesOfItem(atPath: tiledMark.path))?[.modificationDate] as? Date).map { Date().timeIntervalSince($0) < 10 } ?? false }
 func markTilePending() { tileLock.lock(); tilePending = true; tileLock.unlock() }
 /// Called on the first tool call after a quiet minute. Off the server queue: Accessibility calls can be slow.
 func tileWindowsIfWanted() {
@@ -112,8 +128,9 @@ func tileWindowsIfWanted() {
         if !askedAX { askedAX = true; _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
         return
     }
+    FileManager.default.createFile(atPath: tiledMark.path, contents: Data(), attributes: [.posixPermissions: 0o600])
     DispatchQueue.global().asyncAfter(deadline: .now() + 1) { // after the extension brought the working window forward
-        guard let sw = frontWindow("com.apple.Safari"), let sf = frame(sw) else { return }
+        guard let sw = frontWindow("com.apple.Safari"), let sf = frame(sw) else { Q.async { windowsLog(["skipped": "no Safari window"]) }; return }
         // The screen Safari is on, in the top-left coordinates Accessibility uses (Cocoa's origin is the bottom left of the main screen).
         guard let mainH = NSScreen.screens.first?.frame.height else { return }
         let screens = NSScreen.screens.map { s -> CGRect in let v = s.visibleFrame; return CGRect(x: v.minX, y: mainH - v.maxY, width: v.width, height: v.height) }
@@ -122,9 +139,15 @@ func tileWindowsIfWanted() {
         let (a0, b) = tileRects(area)
         let a = a0
         let cw = frontWindow("com.anthropic.claudefordesktop")
-        guard let w = cw else { return } // no Claude window: leave Safari as it is
+        guard let w = cw else { Q.async { windowsLog(["skipped": "no Claude window"]) }; return } // no Claude window: leave Safari as it is
         let before = NSWorkspace.shared.frontmostApplication
         let cf = frame(w)
+        // Already laid out (by the countdown's tile, or by another agent): placing again only makes the windows flap.
+        func inPlace(_ el: AXUIElement, _ cur: CGRect?, _ target: CGRect) -> Bool {
+            guard let c = cur else { return false }
+            return near(c, target, 12) || Q.sync { saved.contains { CFEqual($0.el, el) && near(c, $0.set, 12) } }
+        }
+        if inPlace(sw, sf, a) && inPlace(w, cf, b) { return }
         // Claude first: its window has a minimum width, wider than its share on smaller screens. Where it keeps more than it was
         // given, it goes to the right edge at its own width and Safari takes the rest, so the two never overlap or spill off screen.
         animate(([cf.map { (w, $0, b) }, (sw, sf, a)] as [(w: AXUIElement, from: CGRect, to: CGRect)?]).compactMap { $0 })
@@ -137,6 +160,11 @@ func tileWindowsIfWanted() {
             sa = na
         }
         _ = placeChecked(sw, sa)
+        // Z-order: Safari's working window first (Safari becomes the front app, the keyboard focus stays where the countdown listens; its other windows come
+        // forward with the app), then Claude's window raised on its own, without activating Claude: it ends up above the person's Safari windows and beside
+        // the working window (they do not overlap), still under the app in front.
+        raiseWindow(sw, "com.apple.Safari"); usleep(250_000)
+        AXUIElementPerformAction(w, kAXRaiseAction as CFString)
         usleep(1_000_000) // where the windows settle (an app may adjust the size it was given), read after a moment
         let settled = [(sw, sf, "com.apple.Safari"), (w, cf, "com.anthropic.claudefordesktop")].map { ($0.0, $0.1, frame($0.0), $0.2) }
         Q.async {
@@ -180,6 +208,12 @@ private var loadedWindowsFile = false
 private var savedFront: NSRunningApplication? = nil, savedAt = 0.0
 // The request to put windows back now (the pill's "Restore windows"): a file, because the server that moved them may not be
 // the one the pill talks to. Every server looks at it; it is gone after 10 s.
+/// The person pressed Esc on "Returning to Claude": the windows stay as they are and the quiet time starts again (any server that holds them reads this).
+let windowsKeepURL = home.appendingPathComponent(".claude-in-safari/windows-keep")
+/// Are there windows laid out and not yet put back (by this server, or left on disk by another)? The extension asks before it shows the return countdown.
+func windowsPending() -> Bool { !saved.isEmpty || FileManager.default.fileExists(atPath: windowsSavedURL.path) }
+/// The extension's "Returning to Claude" countdown starts after 15 quiet seconds; if it could not run (no page in front, extension gone), the windows go back by themselves after this many.
+let WINDOWS_QUIET: Double = 120
 func windowsBackURL(_ agent: String?) -> URL { home.appendingPathComponent(".claude-in-safari/windows-back" + (agent.map { "." + $0 } ?? "")) } // nil: everyone's
 let windowsLogURL = home.appendingPathComponent(".claude-in-safari/windows.json") // what was done last, for the popup's diagnostics
 private func windowsLog(_ o: [String: Any]) { try? jsonData(o.merging(["t": Date().timeIntervalSince1970]) { $1 }).write(to: windowsLogURL, options: .atomic) }
@@ -196,28 +230,35 @@ func windowsTick() { // on Q, every few seconds
     // is touched every tick, so one nobody touched for 90 s is picked up by any server and put back.
     if saved.isEmpty, windowsAllowed(), let m = (try? fm.attributesOfItem(atPath: windowsSavedURL.path))?[.modificationDate] as? Date, now - m.timeIntervalSince1970 > 90 { loadWindowsFile() }
     guard !saved.isEmpty else { return }
-    if now - (lastCallAt ?? 0) <= 62 { try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: windowsSavedURL.path) }
-    // Back when the task ends: the same quiet minute after which the pill goes away (no calls come while paused), or asked.
-    let idle = now - (lastCallAt ?? 0) > 62
+    if now - (lastCallAt ?? 0) <= WINDOWS_QUIET { try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: windowsSavedURL.path) }
+    // Esc on the return countdown: as good as a call.
+    if let k = (try? fm.attributesOfItem(atPath: windowsKeepURL.path))?[.modificationDate] as? Date, k.timeIntervalSince1970 > (lastCallAt ?? 0) { lastCallAt = k.timeIntervalSince1970 }
+    // Back when the task ends: a quiet minute, then the return countdown on the page; without an answer it goes by itself (no calls come while paused), or asked.
+    let idle = now - (lastCallAt ?? 0) > WINDOWS_QUIET
     let asked = backAt.map { now - $0 <= 10 && $0 > savedAt } ?? false
+    // The back file says "claude" when the person saw the countdown through: Claude Desktop comes to the front afterwards.
+    let toClaude = asked && [windowsBackURL(agentID), windowsBackURL(nil)].contains { (try? String(contentsOf: $0, encoding: .utf8)) == "claude" }
     guard idle || asked else { return } // a pause leaves windows alone: the task is not over
     let list = saved, front = savedFront
     saved = []; savedFront = nil; saveWindowsFile()
     DispatchQueue.global().async {
         var back = 0, kept = 0
         var failed = 0
+        var keptWhy: [String] = []
         var moves: [(w: AXUIElement, from: CGRect, to: CGRect)] = []
         for s in list {
             // Moved or resized by the person since (more than a small settling difference): left where they put it.
             // Only the position counts as the person's move: apps adjust a window's size on their own (the Claude window re-lays itself out).
-            guard let now = frame(s.el), abs(now.minX - s.set.minX) < 40, abs(now.minY - s.set.minY) < 40 else { kept += 1; continue }
+            guard let now = frame(s.el), abs(now.minX - s.set.minX) < 40, abs(now.minY - s.set.minY) < 40 else { kept += 1; keptWhy.append("\(s.bundle.suffix(6)) now=\(frame(s.el).map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width))" } ?? "nil") set=\(Int(s.set.minX)),\(Int(s.set.minY)),\(Int(s.set.width))"); continue }
             moves.append((s.el, now, s.orig))
         }
         animate(moves)
         for m in moves { if placeChecked(m.w, m.to) { back += 1 } else { failed += 1 } }
-        Q.async { windowsLog(["restored": back, "keptMoved": kept, "failed": failed, "why": asked ? (isStopped() ? "stopped" : "asked") : "work ended"]) }
+        Q.async { windowsLog(["restored": back, "keptMoved": kept, "failed": failed, "keptDbg": keptWhy, "why": asked ? (isStopped() ? "stopped" : "asked") : "work ended"]) }
         // The app that was in front comes back only if the person is still on Safari or Claude (never pull them out of something else).
         let cur = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        if let f = front, !f.isTerminated, cur == "com.apple.Safari" || cur == "com.anthropic.claudefordesktop" { f.activate() }
+        if toClaude, cur == "com.apple.Safari" || cur == "com.anthropic.claudefordesktop" { // the person saw the countdown through: the answer is in Claude, so it comes to the front
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").first?.activate()
+        } else if let f = front, !f.isTerminated, cur == "com.apple.Safari" { f.activate() } // only from Safari: someone reading in Claude is left alone
     }
 }

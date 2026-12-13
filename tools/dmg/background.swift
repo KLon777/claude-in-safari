@@ -1,8 +1,8 @@
 // Single-image DMG window (one background for all languages, English only): swift background_single.swift OUT_DIR [a|b]
-// Writes background.png (1x) and background@2x.png (2x), 660x470 pt.
+// Writes background.png (1x) and background@2x.png (2x), 660x524 pt.
 import AppKit
 
-let W: CGFloat = 660, H: CGFloat = 470
+let W: CGFloat = 660, H: CGFloat = 524
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 let variant = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "a"
 func y(_ top: CGFloat) -> CGFloat { H - top }
@@ -74,22 +74,22 @@ func render(scale: CGFloat, to path: String) {
     badge("2", cx: 48, top: tops[2] + 28)
     if variant == "a" {
         // A: short explanatory text. Three cards: wizard / drag the app / enable in Safari.
-        title(0, "Install With The Wizard")
+        title(0, "Install with the wizard")
         body(0, "It copies the app to Applications, helps you get a free Apple Development certificate and signs everything.", h: 40)
         text("macOS refuses to open it?  Right-click → Open.", NSRect(x: 215, y: y(tops[0] + 104), width: W - 255, height: 18), size: 12, weight: .semibold, color: accent)
-        title(1, "Install By Hand: Drag To Applications", x: 292)
+        title(1, "Install by hand: drag to Applications", x: 292)
         body(1, "No certificate needed. Launch it, then choose Develop → Allow Unsigned Extensions in Safari.", x: 292, h: 44)
-        title(2, "Enable The Extension In Safari")
+        title(2, "Enable the extension in Safari")
         body(2, "Safari → Settings → Extensions: turn it on and allow all websites. Restart Claude Desktop once (⌘Q).", h: 32)
         body(2, "README.txt has all languages · github.com/KLon777/claude-in-safari", dy: 34, size: 11, color: soft, h: 28)
     } else {
         // B: headline plus one short line per step.
-        title(0, "Install With The Wizard")
+        title(0, "Install with the wizard")
         text("Blocked by macOS?  Right-click → Open.", NSRect(x: 215, y: y(tops[0] + 66), width: W - 255, height: 20), size: 13, weight: .semibold, color: accent)
         body(0, "Signs and installs everything for you.", dy: 28, h: 20)
-        title(1, "Install By Hand: Drag To Applications", x: 292)
+        title(1, "Install by hand: drag to Applications", x: 292)
         body(1, "No certificate: see README.txt.", x: 292, h: 20)
-        title(2, "Enable The Extension In Safari")
+        title(2, "Enable the extension in Safari")
         body(2, "Settings → Extensions → turn on. Restart Claude Desktop (⌘Q).", h: 20)
         body(2, "README.txt · github.com/KLon777/claude-in-safari", dy: 28, size: 11, color: soft, h: 20)
     }

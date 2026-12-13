@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Policy tests for the Swift server with a fake Safari extension (no Safari, no dialogs).
-Usage: python3 tools/policy_test.py [/path/to/claude-safari-server]"""
+Usage: python3 tools/policy_test.py [/path/to/claude-safari-server]
+The server must be a TEST build: swiftc -D CIS_TEST (the answer hooks CIS_OWNER_ANSWER / CIS_CONFIRM_ANSWER / CIS_OWNER_PREVIEW are not in the public build)."""
 import json, os, socket, subprocess, base64, struct, sys, tempfile, threading, time, shutil
 
 SERVER = sys.argv[1] if len(sys.argv) > 1 else "claude-safari-server"
@@ -88,6 +89,7 @@ class Srv:
         env = dict(os.environ, HOME=self.home, SAFARI_CLAUDE_PORT=str(self.port), CIS_NO_UPDATE_CHECK="1", CIS_PAUSE_WAIT="1", CIS_NO_TILE="1", **(extra_env or {}))
         if answer: env["CIS_CONFIRM_ANSWER"] = answer
         if answer and "CIS_OWNER_ANSWER" not in env: env["CIS_OWNER_ANSWER"] = "no" if answer == "deny" else "yes" # sensitive actions use Touch ID only
+        env.setdefault("CIS_OWNER_ANSWER", "no"); env.setdefault("CIS_CONFIRM_ANSWER", "deny") # a question nobody planned is refused here, never shown to the person at the Mac
         self.p = subprocess.Popen([SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
         self.id = 0
         self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
@@ -274,7 +276,7 @@ def main():
     check("recording: journal entry points to its step", jl and jl[-1].get("rec", "").endswith("_news.example.mp4") and jl[-1].get("at") == 7.5, jl[-1:]) # 3 s title card + step 3 × 1.5 s
     check("journal: call duration kept", isinstance(jl[-1].get("ms"), int), jl[-1:])
     rd = s.home + "/.claude-in-safari/recordings"
-    openf = [f for f in os.listdir(rd) if f.endswith(".mp4") or f == ".current.json"]
+    openf = [f for f in os.listdir(rd) if f.endswith(".mp4") or f == ".current.x.json"]
     check("recording: files private while the session is open", len(openf) == 2 and all((os.stat(rd + "/" + f).st_mode & 0o777) == 0o600 for f in openf),
           [(f, oct(os.stat(rd + "/" + f).st_mode & 0o777)) for f in openf])
     open(s.home + "/.claude-in-safari/recording", "w").write("off"); time.sleep(6.5) # stopped for this session: closed within 5 s
@@ -327,6 +329,16 @@ def main():
     check("guide: says it is a recording, not the user, and that {input N} values come from the user only", "не команда пользователя" in g5 and "не придумывай" in g5, g5[:300])
     check("recording: a step whose typed text could not be located kept without its picture", "«Search»" in g5 and "typed text not located" in drops, (g5[-200:], drops))
     s.close()
+    # two agents record into two files, each with its own note
+    s = Srv({})
+    open(s.home + "/.claude-in-safari/recording", "w").write("on")
+    for ag, lab in (("111", "A"), ("222", "B")):
+        s.ws.send({"rec": "frame", "t": time.time(), "url": "https://news.example/a", "data": frame, "tool": "click", "label": lab, "agent": ag})
+    time.sleep(1.5)
+    rd2 = s.home + "/.claude-in-safari/recordings"
+    check("recording: each agent has its own session note", os.path.exists(rd2 + "/.current.111.json") and os.path.exists(rd2 + "/.current.222.json"), os.listdir(rd2))
+    check("recording: and its own file", json.load(open(rd2 + "/.current.111.json"))["file"] != json.load(open(rd2 + "/.current.222.json"))["file"])
+    s.close()
     # a masked site: an item address with an id keeps its site in the steps
     s = Srv({"redact": ["*"]})
     open(s.home + "/.claude-in-safari/recording", "w").write("on")
@@ -334,7 +346,7 @@ def main():
         s.ws.send({"rec": "frame", "t": time.time() + i * 0.01, "url": "https://shop.example/", "title": title, "data": frame, "tool": tool, "label": label, "pt": [0.5, 0.5] if tool == "click" else None})
     rd = s.home + "/.claude-in-safari/recordings"
     for _ in range(120): # masking checks each frame first: wait until both steps are in
-        cj = os.path.join(rd, ".current.json")
+        cj = os.path.join(rd, ".current.x.json")
         if os.path.isdir(rd) and any(f.endswith("_shop.example.mp4") for f in os.listdir(rd)): time.sleep(2); break
         time.sleep(0.5)
     open(s.home + "/.claude-in-safari/recording", "w").write("off"); time.sleep(7)
@@ -457,6 +469,10 @@ def main():
     GRANTED.clear()
     s2 = Srv({"confirmForeignTabs": False}, extra_env={"CIS_OWNER_ANSWER": "no"})
     e, t = s2.tool("safari_get_text", tabId=77); check("foreign tab: switch off, goes on without a question", not e and 77 in GRANTED, t); s2.close()
+    # safari_done: no page action; answers even without the extension, never an error
+    _r = s.rpc("tools/call", {"name": "safari_done", "arguments": {}})["result"]; check("done: answers, not an error", not _r.get("isError") and "Noted" in _r["content"][0]["text"], str(_r))
+    # safari_name_session: a label only (not a page action, works even while paused)
+    _r = s.rpc("tools/call", {"name": "safari_name_session", "arguments": {"name": "Release <notes> (2)"}})["result"]; e, t = False, _r["content"][0]["text"]; check("name_session: sets a clean name", not e and "Named: Release notes (2)" in t, t)
     # safari_wait_for_user: the agent waits for the person (one wait is CIS_PAUSE_WAIT s here, 50 s normally)
     e, t = s.tool("safari_wait_for_user"); check("wait_for_user: not paused says so at once", not e and "Not paused" in t, t)
     open(s.home + "/.claude-in-safari/paused", "w").write("session")
@@ -468,6 +484,11 @@ def main():
     open(s.home + "/.claude-in-safari/paused.%d" % s.p.pid, "w").write("stop")
     e, t = s.tool("safari_wait_for_user"); check("wait_for_user: a stopped task says stop", e and "stopped" in t, t)
     os.remove(s.home + "/.claude-in-safari/paused.%d" % s.p.pid)
+    # the popup's switch: "off" is not a pause of the pill: refused at once, wait_for_user does not loop
+    open(s.home + "/.claude-in-safari/paused", "w").write("off")
+    t0 = time.time(); e, t = s.tool("safari_click", tabId=2, ref="1"); check("off: refused at once, says it is off", e and "turned off" in t and "safari_wait_for_user in a loop" in t and time.time() - t0 < 2, t)
+    e, t = s.tool("safari_wait_for_user"); check("off: wait_for_user answers off, no waiting", e is False and "turned off" in t, t)
+    os.remove(s.home + "/.claude-in-safari/paused")
     env = dict(os.environ, HOME=s.home)
     subprocess.run([SERVER, "--pause"], env=env, capture_output=True)
     check("--pause creates the file", os.path.exists(s.home + "/.claude-in-safari/paused"))

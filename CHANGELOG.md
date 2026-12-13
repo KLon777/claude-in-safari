@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.1
+
+Two agents at once stay apart; texts in one place.
+
+- **Switched off is not paused.** With the popup's switch off, a tool call is refused at once with "turned off by the user, ask them to turn it on", and `safari_wait_for_user` says so instead of waiting in a loop; waiting is only for a pause on the pill.
+- **The countdown comes once per session, in Claude's window, not over your page.** It runs when an agent gets its first tab there (again if the window was closed or its tabs are gone); while one of its own tabs is open, work goes on without it, however long the pause. Another agent that opens a tab in the same window gets its own countdown. For `safari_new_tab(url)` the window opens at once with the site and the 5 seconds count down on that tab once it has loaded (Esc or hold closes it); any other first call counts down on a blank tab that goes away afterwards.
+- **Windows are laid out when the countdown starts**, not after the first call: Safari's window and Claude Desktop take their 70/30 places and come forward while the 5 seconds run.
+- **"Returning to Claude in 5" when the work is over.** The agent calls the new tool **`safari_done`** when it has finished; if the windows were laid out, the page counts 5 seconds down (Enter: now, Esc or Space: leave everything as it is; a new call cancels it), then the windows go back to how they were and Claude Desktop comes to the front, so the answer is in sight. Without that call the same happens after 30 quiet seconds. If work goes on after the windows went back, they are laid out again with the next call. With another agent still working, `safari_done` leaves the windows alone. If the countdown cannot be shown, the windows go back by themselves after 2 quiet minutes.
+- **Safari's own empty start window is closed** when Claude opens its window (only when it is the single window with a single empty tab), so it no longer sits behind it.
+- **Two agents do not share a default tab.** A call without a tab id used to go to the tab in front, even when it was another agent's; now it goes to the agent's own working tab.
+- **An agent keeps its name when the server restarts for an update.**
+- **Each agent records into its own video.** Two agents working together no longer mix their steps in one file; each has its own recording and its own note, a Stop ends only that agent's recording.
+- **The pill names and numbers the agents** when more than one works at once: "2 · Release notes". The number is automatic; the name is the one the agent gives itself with the new optional `safari_name_session` tool (the chat's title, say), else the MCP client's own name.
+- **Texts of the popup, the pill, the action log and the server's confirmation dialogs are in `tools/i18n/<lang>/ext.json`** (built into `extension/i18n.js` and `swift-server/Texts.swift` by `tools/gen_ext_i18n.py`): a new language is a folder, a missing key shows in English (the dialogs follow the system language, `CIS_LANG` overrides). The unused strings of the removed Pause / Stop buttons are gone.
+- A server that restarts into a new file (after an update) now finishes its open recordings first; empty recording files left by a replaced or killed server are removed.
+- A recording's first frame no longer waits for the folder to exist before its note is written.
+- **Touch ID asks in words.** For cookies, storage and a new tab the question reads "allow Claude on example.org to work with cookies" (in Russian too), no address and no raw `get`; the confirmation dialog's third button says "Allow this site until restart".
+- **The test answer switches (`CIS_OWNER_ANSWER`, `CIS_CONFIRM_ANSWER`, `CIS_OWNER_PREVIEW`) exist only in test builds** (`-D CIS_TEST`, used by `tools/policy_test.py`); the released app has no environment variable that can answer for you.
+- **Easier to read:** the pill's Pause, Stop, Resume, Start now and Back now labels have contrast of at least 4.5:1 in light and dark; without a Touch ID sensor the popup shows a neutral "Password only" instead of a warning; the Accessibility hint fits the full width and names "Claude Safari Server"; the popup's switch tooltip follows the state.
+- The DMG window: headings in sentence case, and no white strip at the bottom on a clean macOS.
+- Popup: the icon of the Accessibility row is back, and the note about 30 days and the Open folder button stay under the list of recordings instead of scrolling away with it.
+
 ## 1.3.0
 
 One DMG, a simpler popup, and Claude waits for you.

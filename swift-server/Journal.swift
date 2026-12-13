@@ -50,7 +50,7 @@ func journalOutcome(_ result: [String: Any]) -> (String, String?) {
     guard result["isError"] as? Bool == true else { return ("ok", nil) }
     let text = ((result["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
     let short = text.count > 140 ? String(text.prefix(140)) + "…" : text
-    if text == PAUSED_MESSAGE { return ("paused", nil) }
+    if text == PAUSED_MESSAGE || text == OFF_MESSAGE { return ("paused", nil) }
     if text == STOPPED_MESSAGE { return ("cancelled", nil) }
     if text.hasPrefix("Stopped by the user") { return ("cancelled", nil) }
     if text.hasPrefix("Blocked by policy") || text.hasPrefix("Refused by the user") || text.hasPrefix("Policy is active") { return ("denied", short) }

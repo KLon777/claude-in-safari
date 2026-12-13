@@ -48,9 +48,9 @@ func uiRequest(_ m: [String: Any], reply: @escaping ([String: Any]) -> Void) {
     case "pause":
         try? FileManager.default.createDirectory(at: pausedURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // From the pill (button, Space, Esc): this task only. From the popup ("Pause for everyone") or --pause: until resumed.
-        if pauseKind(agent) == "all" { return done() } // a pause for everyone is never turned into a shorter one
+        if pauseKind(agent) == "all" && m["off"] as? Bool != true { return done() } // a pause for everyone is never turned into a shorter one
         let session = m["strict"] as? Bool == true && m["scope"] as? String != "all"
-        FileManager.default.createFile(atPath: (session ? agent.map(agentPausedURL) ?? pausedURL : pausedURL).path, contents: Data((session ? "session" : "").utf8), attributes: [.posixPermissions: 0o600]); writeStatus(force: true)
+        FileManager.default.createFile(atPath: (session ? agent.map(agentPausedURL) ?? pausedURL : pausedURL).path, contents: Data((session ? "session" : m["off"] as? Bool == true ? "off" : "").utf8), attributes: [.posixPermissions: 0o600]); writeStatus(force: true)
         journalEvent(session ? "pause (session)" : "pause", host: host); done()
     case "stop":
         stopTask("stopped", agent: agent); done()
@@ -90,7 +90,12 @@ func uiRequest(_ m: [String: Any], reply: @escaping ([String: Any]) -> Void) {
     case "open":
         recOpen(m["file"] as? String); done()
     case "windowsBack":
-        FileManager.default.createFile(atPath: windowsBackURL(agent).path, contents: Data(), attributes: [.posixPermissions: 0o600]); done()
+        // claude: from the "Returning to Claude" countdown: Claude Desktop comes to the front when the windows are back.
+        FileManager.default.createFile(atPath: windowsBackURL(agent).path, contents: m["claude"] as? Bool == true ? Data("claude".utf8) : Data(), attributes: [.posixPermissions: 0o600]); done()
+    case "windowsKeep":
+        FileManager.default.createFile(atPath: windowsKeepURL.path, contents: Data(), attributes: [.posixPermissions: 0o600]); done()
+    case "windowsPending":
+        var r = uiStatus(host, agent); r["windowsPending"] = windowsPending(); reply(r)
     case "axSettings":
         // Lists this server under Accessibility (macOS asks once) and opens that settings page.
         if m["strict"] as? Bool != true { openAccessibilitySettings() }

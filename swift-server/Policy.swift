@@ -103,7 +103,12 @@ enum Verdict { case allow, deny(String), done(String) } // done: answered withou
 
 func describe(_ name: String, _ a: [String: Any]) -> String {
     func cut(_ s: String, _ n: Int) -> String { s.count > n ? String(s.prefix(n)) + "…" : s }
-    var parts = [name.replacingOccurrences(of: "safari_", with: "")]
+    var parts = [name == "safari_new_tab" ? tr("doNewTab") : name == "safari_cookies" ? tr("doCookies") : name == "safari_storage" ? tr("doStorage") : name.replacingOccurrences(of: "safari_", with: "")]
+    // These three are named in words and the site is already in the question: no address, no raw "get".
+    if ["safari_new_tab", "safari_cookies", "safari_storage"].contains(name) {
+        if name != "safari_new_tab", let x = a["action"] as? String, x != "get" { parts.append("(" + x + ")") }
+        return parts.joined(separator: " ")
+    }
     if let u = a["url"] as? String { parts.append(cut(u, 80)) }
     if let t = a["text"] as? String { parts.append("«" + cut(t, 40) + "»") }
     if let v = a["value"] as? String { parts.append("«" + cut(v, 40) + "»") }
@@ -118,14 +123,14 @@ func describe(_ name: String, _ a: [String: Any]) -> String {
 
 /// Asks in a macOS dialog; osascript runs off the server queue. Any failure or timeout means "deny".
 func askDialog(host: String, action: String, _ k: @escaping (String) -> Void) {
+#if CIS_TEST
     // Test hook (tools/policy_test.py): CIS_CONFIRM_ANSWER=deny|once|site answers without a dialog.
     if let a = ProcessInfo.processInfo.environment["CIS_CONFIRM_ANSWER"], ["deny", "once", "site"].contains(a) { return Q.async { k(a) } }
+#endif
     func clean(_ s: String) -> String { String(String.UnicodeScalarView(s.unicodeScalars.filter { $0.value >= 32 && $0 != "\"" && $0 != "\\" })) }
-    // The dialog speaks the language of the system (CIS_LANG=ru|en overrides it), like the wizard in the matching disk image.
-    let lang = ProcessInfo.processInfo.environment["CIS_LANG"] ?? (Locale.preferredLanguages.first ?? "en")
-    let ru = lang.lowercased().hasPrefix("ru")
-    let text = ru ? "Claude хочет выполнить на «\(clean(host))»:\\n\(clean(action))" : "Claude wants to do this on \(clean(host)):\\n\(clean(action))"
-    let deny = ru ? "Запретить" : "Deny", allow = ru ? "Разрешить" : "Allow", site = ru ? "Этот сайт до перезапуска" : "This site until restart"
+    // The dialog speaks the language of the system (CIS_LANG overrides it): texts in tools/i18n/<lang>/ext.json, section "server".
+    let text = tr("askText", ["host": clean(host), "action": clean(action), "nl": "\\n"])
+    let deny = tr("deny"), allow = tr("allow"), site = tr("siteUntilRestart")
     let script = "tell application \"System Events\"\nactivate\ndisplay dialog \"\(text)\" with title \"Claude in Safari\" buttons {\"\(deny)\", \"\(allow)\", \"\(site)\"} default button \"\(deny)\" cancel button \"\(deny)\" with icon caution giving up after 90\nend tell"
     DispatchQueue.global().async {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = ["-e", script]
@@ -147,18 +152,18 @@ func askDialog(host: String, action: String, _ k: @escaping (String) -> Void) {
 /// one confirmation instead of two, and software that can click a dialog button cannot pass it.
 func askUser(host: String, action: String, _ k: @escaping (String) -> Void) {
     guard loadPolicy().0.touchID else { return askDialog(host: host, action: action, k) }
-    let ru = (ProcessInfo.processInfo.environment["CIS_LANG"] ?? (Locale.preferredLanguages.first ?? "en")).lowercased().hasPrefix("ru")
-    let reason = ru ? "разрешить Claude на \(host): \(action)" : "allow Claude on \(host): \(action)"
+    let reason = tr("reasonAllow", ["host": host, "action": action])
     // One fingerprint approves the site until the server restarts, like "This site until restart" in the dialog.
     confirmOwner(reason) { ok in Q.async { k(ok ? "site" : "deny") } }
 }
 
 /// Decides before a tool call is forwarded: the site rules, then the question about sensitive fields and actions.
 // A tab Claude did not open itself is the person's (or an earlier session's): the extension says so, and the person has to agree once per tab.
-let TAB_GATE_SKIP: Set<String> = ["safari_tabs", "safari_new_tab", "safari_guide", "safari_wait_for_user"]
+let TAB_GATE_SKIP: Set<String> = ["safari_tabs", "safari_new_tab", "safari_guide", "safari_wait_for_user", "safari_done", "safari_name_session"]
 let TAB_DENIED_MESSAGE = "The user did not allow Claude to use this tab (Claude did not open it). Nothing was done. Open a new tab with safari_new_tab, or ask the user which tab to use and tell them to allow it."
 func tabGate(_ name: String, _ args: [String: Any], _ done: @escaping (Bool, String) -> Void) {
     if TAB_GATE_SKIP.contains(name) { return done(true, "") }
+    if name == "safari_cookies", args["url"] != nil, args["tabId"] == nil { return done(true, "") } // by address, no tab is used (the site's own confirmation still applies)
     var p: [String: Any] = ["__agent": agentID]
     if let t = args["tabId"] { p["tabId"] = t }
     call("tab_gate", p, timeout: 5) { r in Q.async {
@@ -168,8 +173,7 @@ func tabGate(_ name: String, _ args: [String: Any], _ done: @escaping (Bool, Str
         if !loadPolicy().0.confirmForeignTabs { return grant() }
         let clean = { (x: String, n: Int) -> String in String(x.replacingOccurrences(of: "\n", with: " ").prefix(n)) }
         let title = clean(need["title"] as? String ?? "", 60), host = clean(need["host"] as? String ?? "", 60)
-        let ru = (ProcessInfo.processInfo.environment["CIS_LANG"] ?? (Locale.preferredLanguages.first ?? "en")).lowercased().hasPrefix("ru")
-        let reason = ru ? "Claude хочет работать во вкладке, которую открыл не он: «\(title)» (\(host))" : "Claude wants to use a tab it did not open: \"\(title)\" (\(host))"
+        let reason = tr("foreignTab", ["title": title, "host": host.isEmpty ? "" : " (\(host))"]) // a verb phrase: the system prompt reads "is trying to <reason>"
         confirmOwner(reason) { ok in Q.async { ok ? grant() : done(false, TAB_DENIED_MESSAGE) } }
     } }
 }
@@ -237,29 +241,28 @@ func sensitiveCheck(_ act: String, _ args: [String: Any], _ done: @escaping (Ver
                 }
             }
             if reusable, let t = fieldApproved[key], now - t < TASK_QUIET { fieldApproved[key] = now; return done(.allow) }
-            let ru = (ProcessInfo.processInfo.environment["CIS_LANG"] ?? (Locale.preferredLanguages.first ?? "en")).lowercased().hasPrefix("ru")
-            let q = label.isEmpty ? "" : (ru ? " «\(label)»" : " “\(label)”")
+            let q = label.isEmpty ? "" : tr("q", ["x": label]), b = q.isEmpty ? tr("aButton") : q
             var what: String
             switch kind {
-            case "secret": what = ru ? "ввести текст в поле\(q) (пароль, карта, код или номер документа)" : "type into the field\(q) (a password, card, code or ID number)"
-            case "personal": what = ru ? "ввести текст в поле\(q) (личные данные)" : "type into the field\(q) (personal data)"
-            case "money": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): оплата, заказ или перевод денег" : "press\(q.isEmpty ? " a button" : q): a payment, order or money transfer"
-            case "delete": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): удаление" : "press\(q.isEmpty ? " a button" : q): a deletion"
-            case "access": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): доступ к аккаунту или его защита (разрешение, отзыв доступа, пароль, 2FA)" : "press\(q.isEmpty ? " a button" : q): account access or security (grant, revoke, password, 2FA)"
-            case "signin": what = ru ? "войти на сайт\(q.isEmpty ? "" : " (\(label))")" : "sign in to the site\(q.isEmpty ? "" : " (\(label))")"
-            case "publish": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q): регистрация или отправка от вашего имени" : "press\(q.isEmpty ? " a button" : q): signing up or sending something in your name"
-            case "irreversible": what = ru ? "нажать\(q.isEmpty ? " кнопку" : q) под предупреждением сайта" : "press\(q.isEmpty ? " a button" : q) under the site's warning"
-            case "script": what = ru ? "выполнить скрипт на странице (он может нажимать кнопки)" : "run a script on the page (it can press buttons)"
-            default: what = ru ? "отправить форму входа" : "submit a sign-in form"
+            case "secret": what = tr("whatSecret", ["q": q])
+            case "personal": what = tr("whatPersonal", ["q": q])
+            case "money": what = tr("whatMoney", ["b": b])
+            case "delete": what = tr("whatDelete", ["b": b])
+            case "access": what = tr("whatAccess", ["b": b])
+            case "signin": what = tr("whatSignin", ["p": q.isEmpty ? "" : " (\(label))"])
+            case "publish": what = tr("whatPublish", ["b": b])
+            case "irreversible": what = tr("whatIrreversible", ["b": b])
+            case "script": what = tr("whatScript")
+            default: what = tr("whatForm")
             }
             // The site's own warning next to the button, without personal data, so the person reads what the site says.
             let warning = redactText(String((o["warning"] as? String ?? "").prefix(200)), kinds: Set(ALL_KINDS))
-            if !warning.isEmpty { what += ru ? ". Сайт предупреждает: «\(warning)»" : ". The site warns: “\(warning)”" }
+            if !warning.isEmpty { what += tr("warns", ["w": warning]) }
             func askOwnerFor() {
                 // Only a person can answer: Touch ID, or the macOS password where there is no sensor. No clickable dialog, and no
                 // answer at all (locked screen, no session) means no.
-                let site = (host.isEmpty ? "(unknown site)" : host) + (risky ? (ru ? " (банк или платёжный сайт)" : " (bank or payment site)") : "")
-                confirmOwner(ru ? "разрешить Claude на \(site): \(what)" : "allow Claude on \(site): \(what)") { ok in Q.async {
+                let site = (host.isEmpty ? tr("unknownSite") : host) + (risky ? tr("riskySite") : "")
+                confirmOwner(tr("reasonAllow", ["host": site, "action": what])) { ok in Q.async {
                     if ok {
                         if reusable { fieldApproved[key] = Date().timeIntervalSince1970 }
                         return done(.allow)
@@ -326,7 +329,7 @@ func sitePolicyCheck(_ name: String, _ args: [String: Any], _ done: @escaping (V
             }
         }
     }
-    if name == "safari_new_tab" { return decide(nil) }
+    if name == "safari_new_tab" || (name == "safari_cookies" && args["url"] != nil && args["tabId"] == nil) { return decide(nil) } // by address: the address's own site is checked, not the tab in front
     var p: [String: Any] = [:]
     if let t = args["tabId"] { p["tabId"] = t }
     call("tab_info", p) { res in

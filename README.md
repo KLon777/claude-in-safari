@@ -29,6 +29,7 @@ Tools: tabs, page reading (`safari_read_page`, `safari_snapshot`, `safari_reader
 
 ## What's new in 1.3
 
+- **1.3.1: two agents at once stay apart.** Each agent has its own recording and its own tab, and the pill shows "2 · name" when more than one works; the countdown runs once per session in Claude's own window, not over your page; when the work is over the pill counts down "Returning to Claude" and the windows go back to how they were (new tool `safari_done`; `safari_name_session` names an agent). The switch in the popup now means "off", not "paused". Texts of the popup, the pill and the dialogs live in `tools/i18n/<lang>/ext.json`.
 - **1.3.0: one DMG, a simpler popup, Claude waits for you.** One `Claude-in-Safari.dmg` for all languages; one on/off switch in the popup; pause and Stop of a task only on the pill, and `safari_wait_for_user` lets Claude wait while you sign in; a tab Claude did not open needs your Touch ID first.
 - **1.2.3: clicks tell you what happened.** After a click on a control the answer says if the page showed no reaction (a site may ignore synthetic clicks; use `safari_screen_point` for a real one). A silent page now fails in 15 s instead of 45, ordinary page errors come back at once, and a click by x,y reaches the page instead of Claude's own overlay.
 - **1.2.2: one app.** The MCP server now lives inside `Claude in Safari.app`, so there is one thing to install, sign and update. Replace the app and the running server restarts into the new file by itself: no Claude Desktop restart.

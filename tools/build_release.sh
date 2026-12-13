@@ -16,7 +16,7 @@ APP="build-release/Build/Products/Release/Claude for Safari.app"
 cp -R "$APP" "$COMMON/Claude in Safari.app"
 
 # MCP server: one universal Swift binary, no Node.js needed
-for a in arm64 x86_64; do swiftc -O -swift-version 5 -target "$a-apple-macos12.0" -o "build-release/server-$a" swift-server/main.swift swift-server/Tools.swift swift-server/Policy.swift swift-server/Extras.swift swift-server/Update.swift swift-server/Privacy.swift swift-server/Owner.swift swift-server/Status.swift swift-server/Ui.swift swift-server/Journal.swift swift-server/Recorder.swift swift-server/Share.swift swift-server/Windows.swift; done
+for a in arm64 x86_64; do swiftc -O -swift-version 5 -target "$a-apple-macos12.0" -o "build-release/server-$a" swift-server/main.swift swift-server/Tools.swift swift-server/Policy.swift swift-server/Extras.swift swift-server/Update.swift swift-server/Privacy.swift swift-server/Owner.swift swift-server/Status.swift swift-server/Ui.swift swift-server/Journal.swift swift-server/Recorder.swift swift-server/Share.swift swift-server/Windows.swift swift-server/Texts.swift; done
 # The server lives inside the app, one app for everything, in a small helper bundle with the Claude in Safari icon (system lists such as
 # Accessibility show that icon). Sign from the inside out, ad-hoc: the server binary, the helper bundle, the extension, the app.
 AP="$COMMON/Claude in Safari.app"; SB="$AP/Contents/Helpers/Claude Safari Server.app"; mkdir -p "$SB/Contents/MacOS" "$SB/Contents/Resources"
@@ -41,6 +41,7 @@ for A in "$SB" "$AP"/Contents/PlugIns/*.appex "$AP"; do codesign --force -s - --
 codesign --verify --deep --strict "$AP"
 
 python3 tools/gen_wizard.py >/dev/null
+python3 tools/gen_ext_i18n.py >/dev/null
 DMGBUILD="$(command -v dmgbuild || ls -t "$HOME"/Library/Python/*/bin/dmgbuild 2>/dev/null | head -1)"
 [ -x "$DMGBUILD" ] || { echo "dmgbuild not found: python3 -m pip install --user dmgbuild" >&2; exit 1; }
 

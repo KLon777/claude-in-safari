@@ -65,8 +65,8 @@ footer{margin-top:3em;color:var(--mut);font-size:.9rem;text-align:center}
   <div><b>Debug</b><br>console, fetch/XHR log, JavaScript in the extension or page world</div>
   <div><b>Touch ID</b><br>passwords, cards, payments, deletions and access changes need your fingerprint; no answer means no, whoever asked</div>
   <div><b>Masking</b><br>e-mails, phones, cards, IBANs, addresses and names are hidden on your Mac before Claude sees the page or screenshot</div>
-  <div><b>Control</b><br>a pill on the page with Pause and Stop, a window of its own, toolbar popup with the action log</div>
-  <div><b>Recording</b><br>one MP4 per task with a caption for each step; another agent can replay it</div>
+  <div><b>Control</b><br>a pill on the page with Pause and Stop, a window of its own, several agents side by side (each with its own name and recording), a countdown when Claude takes over and when it hands back, toolbar popup with the action log</div>
+  <div><b>Recording</b><br>one MP4 per task and per agent with a caption for each step; another agent can replay it</div>
   <div><b>Private</b><br>everything stays on 127.0.0.1; Origin check and token protect the port; site block list and confirmations</div>
 </div>
 <p><img class="shot" src="screenshot-fullpage.jpg" alt="Full-page screenshot" style="max-width:320px"></p>
@@ -74,7 +74,7 @@ footer{margin-top:3em;color:var(--mut);font-size:.9rem;text-align:center}
 <h2>Install</h2>
 <ol>
 <li>Download <code>Claude-in-Safari.dmg</code> from <a href="https://github.com/KLon777/claude-in-safari/releases/latest">Releases</a> and open it.</li>
-<li>Run <b>Sign with my certificate</b> (right-click &rarr; Open if macOS blocks it): the wizard copies the app to Applications, guides you through a free Apple Development certificate (Xcode + your Apple ID), signs everything with it (the server for Claude is inside the app). Without a certificate use Safari &rarr; Develop &rarr; Allow Unsigned Extensions (repeat after each Safari restart).</li>
+<li>Run <b>Sign with my certificate</b> (right-click &rarr; Open if macOS blocks it): the wizard copies the app to Applications, guides you through a free Apple Development certificate (Xcode, about 10 GB, and your Apple ID), signs everything with it (the server for Claude is inside the app). Without a certificate use Safari &rarr; Develop &rarr; Allow Unsigned Extensions (repeat after each Safari restart).</li>
 <li>Safari &rarr; Settings &rarr; Extensions: enable <b>Claude in Safari</b> and allow all websites.</li>
 <li>Restart Claude Desktop once: the server <b>Claude in Safari</b> is already in its config. Later updates need no restart.</li>
 </ol>

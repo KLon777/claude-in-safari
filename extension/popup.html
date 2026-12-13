@@ -45,13 +45,13 @@ summary{list-style:none;cursor:default}summary::-webkit-details-marker{display:n
 .sw input:checked+i{background:var(--on-track)}.sw input:checked+i::after{transform:translateX(14px)}
 .sw-hd{width:40px;height:24px}.sw-hd i{border-radius:12px}.sw-hd i::after{width:20px;height:20px}.sw-hd input:checked+i::after{transform:translateX(16px)}.sw input:disabled{cursor:default}
 /* badges */
-.bd{font-size:11px;font-weight:600;display:flex;align-items:center;gap:4px;flex:none}.bd.ok{color:var(--ok)}.bd.no{color:var(--warn)}
+.bd{font-size:11px;font-weight:600;display:flex;align-items:center;gap:4px;flex:none}.bd.ok{color:var(--ok)}.bd.no{color:var(--warn)}.bd.na{color:var(--sub)}
 #rec{display:flex;align-items:center;gap:6px;margin:8px 4px 0;color:var(--bad);font-size:12px;font-weight:600}
 /* lists inside */
 #diag .row{display:flex;justify-content:space-between;gap:10px;padding:2px 0}#diag .row span:first-child{color:var(--sub)}#diag .row span:last-child{text-align:right;overflow-wrap:anywhere}
 #diag .warn{color:var(--warn)}#diag p{margin:6px 0;color:var(--sub)}#diag button{margin-top:6px}
 #jl{max-height:220px;overflow:auto}#jl p{color:var(--sub);margin:6px 0}.jr{display:flex;gap:8px;padding:3px 0;font-size:12px;line-height:1.35;border-bottom:.5px solid var(--sep)}.jt{opacity:.6;flex:none;font-variant-numeric:tabular-nums}.jw{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.jo{flex:none;font-size:11px;font-weight:600}.jr.denied .jo,.jr.error .jo{color:var(--bad)}.jr.paused .jo,.jr.cancelled .jo{color:var(--warn)}.jr.user .jw{color:var(--acc)}.jv{color:var(--acc);cursor:pointer;flex:none}
-.lst{max-height:220px;overflow:auto}.lst p{color:var(--sub);margin:6px 0}
+#uf p{color:var(--sub);margin:6px 0;text-wrap:balance}.lst{max-height:220px;overflow:auto}.lst p{color:var(--sub);margin:6px 0}
 .lr{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:.5px solid var(--sep)}.lr .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lr select{font:inherit;font-size:12px}.lr .s{color:var(--sub);flex:none;font-size:11px}.lr a{color:var(--acc);cursor:pointer;flex:none;display:flex;align-items:center;gap:3px}#ul .lr{position:relative}#ul .lr a.bt{position:absolute;top:50%;margin:-11px 0 0;width:22px;height:22px;padding:0;justify-content:center;border-radius:11px;opacity:0}#ul .lr a.bt:nth-of-type(1){right:22px}#ul .lr a.bt:nth-of-type(2){right:0}#ul .lr a.bt:hover{background:rgba(10,132,255,.12)}#ul .lr:hover a.bt,#ul .lr:focus-within a.bt{opacity:1}#ul .lr:hover .n,#ul .lr:focus-within .n{padding-right:46px}
 .ft{display:flex;justify-content:space-between;color:var(--sub);font-size:11px;margin:10px 4px 0}
@@ -64,9 +64,10 @@ summary{list-style:none;cursor:default}summary::-webkit-details-marker{display:n
 <div class="gt" id="moreT"></div>
 <div class="g">
   <details id="jd"><summary class="r" id="jds"></summary><div class="in"><div id="jl"></div></div></details>
-  <details id="ud"><summary class="r" id="uds"></summary><div class="in"><div id="ul" class="lst"></div></div></details>
+  <details id="ud"><summary class="r" id="uds"></summary><div class="in"><div id="ul" class="lst"></div><div id="uf"></div></div></details>
   <details id="rd"><summary class="r" id="rds"></summary><div class="in"><div id="rl" class="lst"></div></div></details>
   <details id="dd"><summary class="r" id="dgs"></summary><div class="in"><div id="diag"></div></div></details>
 </div>
 <div class="ft" id="ft"></div>
+<script src="i18n.js"></script>
 <script src="popup.js"></script>

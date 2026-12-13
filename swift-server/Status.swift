@@ -41,16 +41,16 @@ let PAUSE_KEEP = Double(ProcessInfo.processInfo.environment["CIS_PAUSE_KEEP"] ??
 /// Stop: ends the task now. Its waiting and later calls are refused, the recording is closed, windows go back, the pill says so.
 /// agent: the one whose task it is (the pill on its tab); nil = everyone's (the popup's Stop).
 func stopTask(_ why: String, agent: String? = agentID) {
-    if pauseKind(agent) == "all" { return } // a pause for everyone stays as it is
+    if ["all", "off"].contains(pauseKind(agent) ?? "") { return } // a pause for everyone stays as it is
     try? FileManager.default.createDirectory(at: pausedURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     FileManager.default.createFile(atPath: (agent.map(agentPausedURL) ?? pausedURL).path, contents: Data("stop".utf8), attributes: [.posixPermissions: 0o600])
     writeStatus(force: true); journalEvent(why == "expired" ? "pause ended: task stopped" : "stop", host: "")
-    recEndNow()
+    recEndNow(agent)
     FileManager.default.createFile(atPath: windowsBackURL(agent).path, contents: Data(), attributes: [.posixPermissions: 0o600])
     call("task_ended", ["why": why, "agent": agent.map { $0 as Any } ?? NSNull()], timeout: 3) { _ in }
 }
 func pauseTick() {
-    guard let u = activePausedURL(agentID), let k = pauseKind(), k != "all", let m = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date,
+    guard let u = activePausedURL(agentID), let k = pauseKind(), k != "all", k != "off", let m = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date,
           Date().timeIntervalSince(m) > PAUSE_KEEP else { return }
     // A task pause nobody resumed for PAUSE_KEEP: the task is stopped (said on the pill), never silently resumed.
     if k == "session" { return stopTask("expired") }
@@ -82,6 +82,7 @@ func waitResume(_ reqID: Any? = nil, _ done: @escaping (Bool) -> Void) {
 func waitForUser(_ reqID: Any, _ done: @escaping (String, Bool) -> Void) {
     func touch() { if let u = activePausedURL(agentID) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: u.path) } }
     if isStopped() { touch(); return done(STOPPED_MESSAGE, true) }
+    if pauseKind() == "off" { return done(OFF_MESSAGE, false) } // the extension is off (the popup's switch): nothing to wait for in a loop
     if !isPaused() { return done(NOT_PAUSED_MESSAGE, false) }
     touch(); writeStatus()
     call("show_paused", [String: Any](), timeout: 3) { _ in }
@@ -100,6 +101,7 @@ func waitForUser(_ reqID: Any, _ done: @escaping (String, Bool) -> Void) {
 
 let STOPPED_MESSAGE = "The user stopped this task in Claude in Safari. Nothing was done. Do not retry: tell the user you stopped and wait for their next request."
 let PAUSED_MESSAGE = "The user paused Claude's access to Safari (they may need time, for example to sign in, or have turned Claude off). Nothing was done. Do not retry the action: call safari_wait_for_user, it returns when the user continues, or tells you that the task was stopped. If it says the user continued, the page may have changed: read it again before you act."
+let OFF_MESSAGE = "Claude in Safari is turned off by the user (the switch in the extension popup): there is no connection to the extension and nothing was done. Do not retry and do not call safari_wait_for_user in a loop; tell the user that the extension is off and ask them to turn it on, then go on."
 let NOT_PAUSED_MESSAGE = "Not paused: nothing to wait for. Go on with your task."
 let RESUMED_MESSAGE = "The user continued. The page may have changed (they may have signed in or typed something): read it again before you act."
 let STILL_WAITING_MESSAGE = "Still paused: the user has not continued yet. Do nothing else; call safari_wait_for_user again."

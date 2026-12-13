@@ -172,16 +172,15 @@ async function handleInner(method, p) {
     case "new_tab": {
       // Claude works in one Safari window of its own, apart from the person's windows: the first new tab opens it, every later
       // new tab (of any agent) is a tab in it, and it is opened again if it was closed. One at a time, so two agents never open two windows.
-      const t = await (newTabQ = newTabQ.catch(() => {}).then(async () => {
-        if (agentWin != null && !(await api.windows.get(agentWin).catch(() => null))) agentWin = null;
-        if (agentWin == null) {
-          const w = await api.windows.create({ url: p.url || "about:blank", focused: true });
-          agentWin = w.id; return (w.tabs && w.tabs[0]) || (await api.tabs.query({ windowId: w.id }))[0];
-        }
-        return api.tabs.create({ url: p.url || "about:blank", active: true, windowId: agentWin });
-      }));
-      try { await api.windows.update(t.windowId, { focused: true }); } catch {}
-      if (p.url) await waitComplete(t.id);
+      // The tab the countdown ran in (gate) is the first tab: the address goes into it instead of a second one.
+      const me0 = agentOf(p && p.__agent); let t = null, startWaited = false;
+      if (me0.startTab != null && me0.startReal) { // the tab the countdown ran in (already on the site, loaded) is the new tab
+        const sid = me0.startTab; me0.startTab = null; me0.startReal = false;
+        t = await api.tabs.get(sid).catch(() => null); startWaited = !!t;
+      }
+      if (!t) { t = await openAgentTab(p.url || "about:blank"); }
+      await focusWin(t.windowId);
+      if (p.url && !startWaited) await waitComplete(t.id);
       return brief(await api.tabs.get(t.id));
     }
     case "close_tab":
@@ -381,20 +380,103 @@ const CAPTURES = new Set(["screenshot", "fullshot", "ocr", "screenshot_element"]
 // Countdown: Claude's first action after a quiet minute (on any tab) waits 5 s, shown on the tab the person is looking at
 // (the active tab), so it cannot run out unseen on a background tab. Enter starts now, Space holds it, Esc cancels and pauses.
 const GATED_META = new Set(["new_tab", "close_tab", "activate"]); // act without a page to mark, still behind the countdown
-let lastAny = 0, countdown = null, countdownOwed = false, endTimer = null;
+let lastAny = 0, countdownOwed = false, endTimer = null, returnTimer = null, returning = null, returned = false, RETURN_IDLE_MS = 30000, cdQ = Promise.resolve(); // cdQ: one agent's countdown at a time, so two are never drawn over each other
 // One entry per agent (a separate MCP client; the server tags every call with __agent): the tab it works in and when it last
 // acted. Tabs and windows Claude opens are never closed by the extension: the person closes them.
 const agents = new Map();
 let agentWin = null, newTabQ = Promise.resolve(); // the one window Claude's tabs live in
+// Brings a window forward only if it is not the focused one already: focusing it again activates Safari as a whole, which lifts the person's
+// other Safari windows above Claude Desktop's window that the server has just put beside this one.
+let noFocusUntil = 0; // after the server laid the windows out (it raises them in its own order) the extension does not activate Safari again for a while
+async function focusWin(id) {
+  if (Date.now() < noFocusUntil) return;
+  try { const w = await api.windows.get(id); if (!w || !w.focused) await api.windows.update(id, { focused: true }); } catch {}
+}
+// Claude works in one Safari window of its own: the first tab opens it, every later tab (of any agent) is a tab in it, and it is
+// opened again if it was closed. One at a time, so two agents never open two windows.
+// Safari's own empty start window (the only window, one tab, no address): it is closed once Claude's window is open, so it does not sit behind it.
+async function emptyStartWindow() {
+  try {
+    const all = (await api.windows.getAll({ populate: true })).filter((w) => !w.type || w.type === "normal");
+    const w = all.length === 1 ? all[0] : null;
+    return w && w.tabs && w.tabs.length === 1 && /^(about:blank|favorites:\/\/.*)?$/.test(w.tabs[0].url || "") ? w.id : null;
+  } catch { return null; }
+}
+function openAgentTab(url) {
+  return (newTabQ = newTabQ.catch(() => {}).then(async () => {
+    if (agentWin != null && !(await api.windows.get(agentWin).catch(() => null))) agentWin = null;
+    if (agentWin == null) {
+      const empty = await emptyStartWindow();
+      const w = await api.windows.create({ url, focused: true });
+      agentWin = w.id;
+      if (empty != null && empty !== w.id) api.windows.remove(empty).catch(() => {}); return (w.tabs && w.tabs[0]) || (await api.tabs.query({ windowId: w.id }))[0];
+    }
+    return api.tabs.create({ url, active: true, windowId: agentWin });
+  }));
+}
 const tabAgent = new Map(); // tab id -> the agent that works in it (so the pill's Pause / Stop act on that agent only)
-const agentOf = (id) => { id = String(id || ""); if (!agents.has(id)) agents.set(id, { last: 0, work: null, lost: false, own: new Set() }); return agents.get(id); };
+// The label on the pill when more than one agent works at once: a number (the smallest free one among the live agents) and the
+// name the agent gave itself (safari_name_session, the chat's title), else the MCP client's own name: "2 · Release notes".
+function whoOf(id) {
+  id = String(id || "");
+  const a = agentOf(id), others = [...agents.entries()].filter(([k, x]) => k !== id && Date.now() - x.last < IDLE_MS).map(([, x]) => x);
+  if (!others.length) return "";
+  const taken = new Set(others.map((x) => x.num).filter(Boolean));
+  if (!a.num || taken.has(a.num)) { let n = 1; while (taken.has(n)) n++; a.num = n; }
+  return a.num + " \u00b7 " + (a.name || "Claude");
+}
+// Another agent has joined (or left): every live agent's pill gets its label again ("1 · name"), even if it was drawn before.
+function syncWho() {
+  for (const [id, a] of agents) if (a.work != null && Date.now() - a.last < IDLE_MS) api.tabs.sendMessage(a.work, { method: "agent_mark", params: { whoOnly: true, who: whoOf(id) } }, { frameId: 0 }).catch(() => {});
+}
+const agentOf = (id) => {
+  id = String(id || "");
+  if (!agents.has(id)) { // a new agent takes the smallest number no live agent has
+    const taken = new Set([...agents.values()].filter((x) => Date.now() - x.last < IDLE_MS).map((x) => x.num));
+    let num = 1; while (taken.has(num)) num++;
+    agents.set(id, { last: 0, work: null, lost: false, own: new Set(), num });
+  }
+  return agents.get(id);
+};
 // Every action: the piece of work goes on. A quiet minute after the last one it has ended: the pill goes away (whatever the mouse
 // is doing) instead of saying "Claude is working" on a page nobody touches any more.
 function touch(agent) {
   lastAny = Date.now();
   clearTimeout(endTimer);
   agentOf(agent).last = lastAny;
-  endTimer = setTimeout(() => { typedTexts = []; for (const id of workTabs()) api.tabs.sendMessage(id, { method: "agent_mark", params: { end: true } }, { frameId: 0 }).catch(() => {}); }, IDLE_MS + 500);
+  syncWho();
+  endTimer = setTimeout(workEnded, IDLE_MS + 500);
+  cancelReturn();
+  returnTimer = setTimeout(askReturn, RETURN_IDLE_MS);
+}
+// A quiet minute: the piece of work is over, the pill goes away.
+function workEnded() {
+  typedTexts = [];
+  for (const id of workTabs()) api.tabs.sendMessage(id, { method: "agent_mark", params: { end: true } }, { frameId: 0 }).catch(() => {});
+}
+// `safari_done`, or else 30 quiet seconds: if the windows were laid out (Safari 70 / Claude 30), the page of the agent says that they go back and Claude comes forward in 5 s
+// (Enter: now, Esc or Space: they stay as they are). Any call in the meantime cancels it (the work goes on).
+function cancelReturn() {
+  clearTimeout(returnTimer);
+  if (returning != null) { api.tabs.sendMessage(returning, { method: "agent_mark", params: { cancelReturn: true } }, { frameId: 0 }).catch(() => {}); returning = null; }
+}
+async function askReturn(force) {
+  const t0 = Date.now();
+  try {
+    let st = await ui({ ui: "windowsPending" });
+    // safari_done right behind the tiling: the layout is recorded a few seconds after the windows moved, so wait for it (a new call ends the wait).
+    for (let i = 0; force && st && !st.windowsPending && i < 8 && lastAny <= t0; i++) { await sleep(1000); st = await ui({ ui: "windowsPending" }); }
+    if (!st || !st.windowsPending || (!force && lastAny > t0 - 1000)) { if (force && lastAny <= t0) returnTimer = setTimeout(askReturn, RETURN_IDLE_MS); return; } // forced and nothing to do yet: the quiet-spell ask stays armed
+    let shown = null;
+    for (const id of workTabs()) { const t = await api.tabs.get(id).catch(() => null); if (t && t.active && (await reachable(id))) { shown = t.id; break; } }
+    if (shown == null || (!force && lastAny > t0 - 1000)) { if (force && lastAny <= t0) returnTimer = setTimeout(askReturn, RETURN_IDLE_MS); return; }
+    returning = shown;
+    const verdict = await api.tabs.sendMessage(shown, { method: "agent_mark", params: { on: true, countdown: 5, returning: true } }, { frameId: 0 }).catch(() => null);
+    if (returning === shown) returning = null; else return; // a call came meanwhile and cancelled it
+    if (lastAny > t0) return;
+    if (verdict === "go") { returned = true; workEnded(); await ui({ ui: "windowsBack", claude: true }); } // windows back, Claude Desktop in front
+    else if (verdict === "cancel" || verdict === "hold") ui({ ui: "windowsKeep" }); // the person wants them as they are
+  } catch { returning = null; }
 }
 // A page whose content script is gone (after the extension reloads, or a page that has none) may never answer: ask first, briefly.
 // Only a page on screen answers "pong" (content.js), so the countdown is never shown where nobody can see it.
@@ -419,30 +501,59 @@ async function visibleTab() {
 }
 // target: the tab the call works on. At the start of a piece of work it is brought to the front (its window too), so the
 // person sees the work, and the countdown is shown there. Calls without a tab (new_tab…) show it on the page in front.
-async function gate(target, agent) {
-  if (Date.now() - lastAny > IDLE_MS || countdownOwed) {
-    if (!countdown) {
-      countdown = (async () => {
-        if (target) {
-          try { await api.tabs.update(target.id, { active: true }); await api.windows.update(target.windowId, { focused: true }); } catch {}
-          await sleep(150);
-          if (await reachable(target.id)) shownTab = { id: target.id, at: Date.now() };
-        }
-        // The tab the person sees: the active tab of a window that is actually on screen. With several windows, "current
-        // window" can be one behind the others, where a hidden page's timers are throttled and the countdown runs out unseen
-        // (it took 35 s once). So every window's active tab is asked, and only a visible page answers.
-        const a = await visibleTab();
-        // Nowhere to show it: go now, and show the countdown before the next action instead (once a page with the pill is in front).
-        if (!a) { countdownOwed = true; return "go"; }
-        countdownOwed = false;
-        const r = await Promise.race([
-          api.tabs.sendMessage(a.id, { method: "agent_mark", params: { on: true, countdown: 5 } }, { frameId: 0 }).catch(() => "go"),
-          sleep(40000).then(() => "go"),
-        ]);
-        return r === "cancel" || r === "hold" ? r : "go";
-      })().finally(() => { countdown = null; });
+async function runCountdown(me, target, agent, method, p) {
+    let shown = target && me.own.has(target.id) ? target : null; // Claude's own tab: the countdown runs there
+    if (!shown) { // otherwise a new tab in Claude's own window: the countdown is not drawn over the page the person is looking at
+      // safari_new_tab(url): the window opens at once with the site itself; the countdown starts when it has loaded, on that same tab
+      // (it becomes the new tab, no jump from the extension's page to a web address). Any other first call: a blank page of the extension.
+      const real = method === "new_tab" && p && p.url ? String(p.url) : null;
+      try {
+        const st = await openAgentTab(real || api.runtime.getURL("start.html"));
+        me.startTab = st.id; me.startReal = !!real; me.own.add(st.id); tabAgent.set(st.id, String(agent || "")); shown = st;
+        try { if (ws && ws.readyState === 1) (noFocusUntil = Date.now() + 15000, ws.send(JSON.stringify({ tile: "now" }))); } catch {} // windows are laid out (70/30) and brought forward at once, while the site loads
+        if (real) { const end = Date.now() + 30000; while (Date.now() < end) { const c = await api.tabs.get(st.id).catch(() => null); if (!c || (c.status === "complete" && !String(c.url || "").startsWith(api.runtime.getURL("start.html")))) break; await sleep(150); } }
+      } catch {}
     }
-    const verdict = await countdown;
+    if (shown) {
+      try { await api.tabs.update(shown.id, { active: true }); await focusWin(shown.windowId); } catch {}
+      await sleep(150);
+      if (await reachable(shown.id)) shownTab = { id: shown.id, at: Date.now() };
+    }
+    // The tab the person sees: the active tab of a window that is actually on screen. With several windows, "current
+    // window" can be one behind the others, where a hidden page's timers are throttled and the countdown runs out unseen
+    // (it took 35 s once). So every window's active tab is asked, and only a visible page answers.
+    const a = await visibleTab();
+    // Nowhere to show it: go now, and show the countdown before the next action instead (once a page with the pill is in front).
+    if (!a) { countdownOwed = true; return "go"; }
+    countdownOwed = false;
+    const r = await Promise.race([
+      api.tabs.sendMessage(a.id, { method: "agent_mark", params: { on: true, countdown: 5 } }, { frameId: 0 }).catch(() => "go"),
+      sleep(40000).then(() => "go"),
+    ]);
+    return r === "cancel" || r === "hold" ? r : "go";
+}
+// The countdown comes once per session (agent), when it gets its first tab in Claude's window, and again when the window was closed
+// or its tabs are gone. While one of its own tabs is alive the work goes on without it, however long the quiet was. Another agent that
+// opens a tab in the same window gets its own countdown, even right after the first one worked.
+async function hasLiveTab(me) {
+  for (const id of [...me.own]) { if (await api.tabs.get(id).then(() => true, () => false)) return true; me.own.delete(id); }
+  return false;
+}
+async function gate(target, agent, method, p) {
+  const me = agentOf(agent);
+  if (returned) { // the windows went back and the work goes on: laid out again, no new countdown (it is the same session)
+    returned = false;
+    if (agentWin != null) { await focusWin(agentWin); try { if (ws && ws.readyState === 1) (noFocusUntil = Date.now() + 15000, ws.send(JSON.stringify({ tile: "now" }))); } catch {} }
+  }
+  if (!me.countdown && (countdownOwed || !(await hasLiveTab(me)))) {
+    me.countdown = (cdQ = cdQ.catch(() => {}).then(() => runCountdown(me, target, agent, method, p))).finally(() => { me.countdown = null; });
+  }
+  if (me.countdown) {
+    const verdict = await me.countdown;
+    if (me.startTab != null && (verdict !== "go" || method !== "new_tab" || !me.startReal)) { // the countdown tab was only for the countdown, unless it is the site's own tab that becomes the new tab
+      const sid = me.startTab; me.startTab = null; me.own.delete(sid); tabAgent.delete(sid);
+      api.tabs.remove(sid).catch(() => {});
+    }
     if (verdict === "cancel")
       throw new Error("Stopped by the user (Esc) before Claude started. Claude in Safari is now paused; nothing was done.");
     if (verdict === "hold")
@@ -509,7 +620,7 @@ function recFrame(method, p, tabId, shot, delay = 0) {
         const now = await api.tabs.get(tabId).catch(() => null); // still the same page in front?
         if (!now || !now.active) return;
         if (now.url !== t.url) { await sleep(300); continue; }
-        ws.send(JSON.stringify({ rec: "frame", t: at, url: t.url, title: t.title || "", data, tool: method, label: l.label, pt: l.pt || null, hide: hide || [], hideUnknown: !!typedTexts.length && !hide, text: l.text == null ? null : l.text, field: l.field || "", step: p && p.__step || "" }));
+        ws.send(JSON.stringify({ rec: "frame", t: at, url: t.url, title: t.title || "", data, tool: method, label: l.label, pt: l.pt || null, hide: hide || [], hideUnknown: !!typedTexts.length && !hide, text: l.text == null ? null : l.text, field: l.field || "", step: p && p.__step || "", agent: String(p && p.__agent || "") }));
         return;
       } catch (e) { return; }
     }
@@ -520,10 +631,13 @@ let markTab = null;
 const workTabs = () => new Set([markTab, ...[...agents.values()].map((a) => a.work)].filter((x) => x != null)); // every agent's working tab carries its own pill
 api.tabs.onUpdated.addListener((id, info) => {
   if (!workTabs().has(id) || info.status !== "complete" || Date.now() - lastAny > IDLE_MS) return;
-  api.tabs.sendMessage(id, { method: "agent_mark", params: { on: true, instant: true } }).catch(() => {});
+  const who = [...agents.entries()].find(([, a]) => a.work === id);
+  api.tabs.sendMessage(id, { method: "agent_mark", params: { on: true, instant: true, who: who ? whoOf(who[0]) : "" } }).catch(() => {});
 });
 async function handle(method, p) {
   const ag = p && p.__agent;
+  cancelReturn();
+  if (ag && p.__agentName) agentOf(ag).name = String(p.__agentName).slice(0, 24);
   // A call found the pause (server): show the paused pill where the person looks, so they see why nothing happens.
   // The person stopped the task, or its pause ran out (server): the pill says so for a moment, then goes.
   if (method === "task_ended") {
@@ -535,6 +649,13 @@ async function handle(method, p) {
     for (const id of new Set([markTab, v && v.id, p && p.agent ? (agents.get(String(p.agent)) || {}).work : null].filter((x) => x != null))) api.tabs.sendMessage(id, note, { frameId: 0 }).catch(() => {});
     return true;
   }
+  if (method === "work_done") { // safari_done: the agent has finished, the return countdown starts now (unless another agent still works)
+    const others = [...agents.entries()].some(([k, x]) => k !== String(ag || "") && Date.now() - x.last < IDLE_MS);
+    if (others) return { note: "Noted. Another agent is still working in Safari, so the windows stay as they are." };
+    askReturn(true);
+    return { note: "Noted. If the windows were laid out, they go back in a few seconds (the person can cancel)." };
+  }
+  if (method === "agent_name") return true; // the name came with the call (__agentName) and is stored above
   if (method === "show_paused") {
     const v = await visibleTab();
     if (v) api.tabs.sendMessage(v.id, { method: "agent_mark", params: { on: true } }).catch(() => {});
@@ -550,11 +671,11 @@ async function handle(method, p) {
   }
   if (GATED_META.has(method)) {
     if ((method === "close_tab" || method === "activate") && p && p.tabId != null && !agentOf(ag).own.has(p.tabId)) throw new Error("This tab was not opened by Claude: the person has to allow it first (the server asks)."); // enforcement, in case a call got here without the question
-    await gate(null, ag);
+    await gate(null, ag, method, p);
     let r;
     try {
       r = await handleInner(method, p);
-      if (method === "new_tab" && r && r.id != null) (agentOf(ag).own.add(r.id), tabAgent.set(r.id, String(ag || "")), agentOf(ag).work = r.id, markTab = r.id, api.tabs.sendMessage(r.id, { method: "agent_mark", params: { on: true, instant: true } }).catch(() => {})); // Claude's own tab: usable after a closed one; its pill shows at once, in this agent's window
+      if (method === "new_tab" && r && r.id != null) (agentOf(ag).own.add(r.id), tabAgent.set(r.id, String(ag || "")), agentOf(ag).work = r.id, markTab = r.id, api.tabs.sendMessage(r.id, { method: "agent_mark", params: { on: true, instant: true, who: whoOf(ag) } }).catch(() => {})); // Claude's own tab: usable after a closed one; its pill shows at once, in this agent's window
       return r;
     } finally {
       touch(ag);
@@ -563,15 +684,19 @@ async function handle(method, p) {
     }
   }
   if (NO_MARK.has(method)) return handleInner(method, p);
+  const me = agentOf(ag);
+  // No tabId: the tab in front. When that one is another agent's, this agent's own working tab is meant (two agents never share a default).
+  if (p && p.tabId == null && me.work != null && me.own.has(me.work)) {
+    try { const fr = await activeTab(), owner = fr && tabAgent.get(fr.id); if (owner != null && owner !== String(ag || "")) { await api.tabs.get(me.work); p.tabId = me.work; } } catch {}
+  }
   let t = null;
   try { t = await resolveTab(p); } catch {}
-  const me = agentOf(ag);
   if (me.lost && Date.now() - me.last > IDLE_MS) { me.lost = false; me.own.clear(); } // a new task: the start countdown asks
   if (me.lost && !(t && me.own.has(t.id)))
     throw new Error("The tab Claude was working in was closed. Claude does not switch to another tab on its own: open a new tab with safari_new_tab, or ask the user which tab to use.");
   if (t && !me.own.has(t.id)) throw new Error("This tab was not opened by Claude: the person has to allow it first (the server asks).");
-  await gate(t, ag);
-  const mark = (on) => (t ? api.tabs.sendMessage(t.id, { method: "agent_mark", params: { on, what: method } }).catch(() => {}) : Promise.resolve());
+  await gate(t, ag, method, p);
+  const mark = (on) => (t ? api.tabs.sendMessage(t.id, { method: "agent_mark", params: { on, what: method, who: whoOf(ag) } }).catch(() => {}) : Promise.resolve());
   if (t) { markTab = t.id; me.work = t.id; tabAgent.set(t.id, String(ag || "")); }
   const capture = CAPTURES.has(method);
   if (capture) { await mark(false); await sleep(60); } else mark(true);

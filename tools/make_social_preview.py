@@ -26,7 +26,7 @@ x = 450
 d.text((x, 150), "Claude in Safari", font=font(84, True), fill="#FFFFFF")
 d.text((x, 262), "Let Claude drive your real Safari", font=font(40), fill="#FFB84D")
 d.text((x, 330), "Safari Web Extension + local MCP server", font=font(32), fill="#C9D1D9")
-d.text((x, 378), "33 tools · native Swift server · no Node.js", font=font(32), fill="#C9D1D9")
+d.text((x, 378), "37 tools · native Swift server · no Node.js", font=font(32), fill="#C9D1D9")
 
 chips = ["tabs", "clicks", "screenshots", "cookies", "PDF", "upload"]
 cx = x

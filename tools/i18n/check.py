@@ -6,7 +6,7 @@ import json, os
 I18N = os.path.dirname(os.path.abspath(__file__))
 META = json.load(open(os.path.join(I18N, "_meta.json"), encoding="utf-8"))
 FALLBACK = META["fallback"]
-FILES = ["wizard.json", "dmg-readme.txt", "site.json", "readme.md"]
+FILES = ["wizard.json", "dmg-readme.txt", "site.json", "readme.md", "ext.json"]
 JSON_FILES = ["wizard.json", "site.json"]
 bad = 0
 for lang in META["order"]:
@@ -16,6 +16,13 @@ for lang in META["order"]:
         p = os.path.join(I18N, lang, f)
         if not os.path.exists(p):
             print("%s: %s is missing (English is used)" % (lang, f)); bad += 1
+            continue
+        if f == "ext.json": # sections of keys: popup, pill, acts
+            have = json.load(open(p, encoding="utf-8")); want = json.load(open(os.path.join(I18N, FALLBACK, f), encoding="utf-8"))
+            for sec in want:
+                for k in want[sec]:
+                    if k not in have.get(sec, {}):
+                        print("%s: ext.json %s lacks %r (English is used)" % (lang, sec, k)); bad += 1
             continue
         if f in JSON_FILES:
             have = json.load(open(p, encoding="utf-8")); want = json.load(open(os.path.join(I18N, FALLBACK, f), encoding="utf-8"))

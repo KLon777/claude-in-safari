@@ -16,7 +16,9 @@ import ImageIO
 
 let recordingFlagURL = home.appendingPathComponent(".claude-in-safari/recording")
 let recordingsDir = home.appendingPathComponent(".claude-in-safari/recordings")
-let recCurrentURL = recordingsDir.appendingPathComponent(".current.json") // the open session, for journal entries of any instance
+/// The open session of one agent (each agent records into its own file), for journal entries of any instance.
+func recCurrentURL(_ agent: String) -> URL { recordingsDir.appendingPathComponent(".current." + (agent.isEmpty ? "x" : String(agent.filter { $0.isNumber || $0.isLetter })) + ".json") }
+func recCurrentURLs() -> [URL] { ((try? FileManager.default.contentsOfDirectory(at: recordingsDir, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix(".current.") && $0.pathExtension == "json" } }
 // A session stays open through a quiet spell of up to 5 minutes (Claude thinking between steps), so one task is one file.
 // This is not the countdown's 60 s idle threshold, which stays as it is.
 let REC_DAYS = 30.0, REC_IDLE = 65.0, REC_MAX_W = 1440
@@ -36,7 +38,7 @@ func isRecording() -> Bool { sessionRecording() ?? loadPolicy().0.recordAll }
 func recStep() -> Double { min(max(loadPolicy().0.recordStep, 0.3), 10) }
 
 private let recQ = DispatchQueue(label: "recorder")
-private var rec: RecSession? = nil // touched on recQ only
+private var recs: [String: RecSession] = [:] // by file name; touched on recQ only
 
 private final class RecSession {
     let writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor
@@ -376,18 +378,26 @@ private func recEnsureDir() {
     if !FileManager.default.fileExists(atPath: noIndex) { privately { _ = FileManager.default.createFile(atPath: noIndex, contents: nil, attributes: [.posixPermissions: 0o600]) } }
 }
 
-private func recFinishLocked() {
-    guard let s = rec else { return }
-    rec = nil
+private func recFinishLocked(_ file: String) {
+    guard let s = recs[file] else { return }
+    recs[file] = nil
     s.finish()
 }
+private func recFinishAllLocked() { for f in Array(recs.keys) { recFinishLocked(f) } }
 
 // The session as frames arrive (on Q): its file, and when each step was taken, so journal entries (written by any instance)
 // can point to their step even while masking still works on earlier frames. In ~/.claude-in-safari/recordings/.current.json.
-private var cur: (file: String, lastT: Double, n: Int, step: Double, steps: [[Double]], toks: [String: Int])? = nil
-private func writeCurrent() {
-    guard let c = cur else { try? FileManager.default.removeItem(at: recCurrentURL); return }
-    privately { try? jsonData(["file": c.file, "step": c.step, "steps": c.steps, "toks": c.toks]).write(to: recCurrentURL, options: .atomic) }
+private typealias Cur = (file: String, lastT: Double, n: Int, step: Double, steps: [[Double]], toks: [String: Int])
+private var curs: [String: Cur] = [:] // by agent (on Q)
+private func writeCurrent(_ agent: String) {
+    guard let c = curs[agent] else { try? FileManager.default.removeItem(at: recCurrentURL(agent)); return }
+    recEnsureDir() // the first frame of a session comes before its video is started
+    privately { try? jsonData(["file": c.file, "step": c.step, "steps": c.steps, "toks": c.toks]).write(to: recCurrentURL(agent), options: .atomic) }
+}
+/// Closes one agent's session (its file is finished, its note removed).
+private func endSession(_ agent: String) {
+    guard let c = curs[agent] else { return }
+    curs[agent] = nil; writeCurrent(agent); recQ.async { recFinishLocked(c.file) }
 }
 
 private let RU = Locale.preferredLanguages.first?.hasPrefix("ru") ?? false
@@ -464,16 +474,21 @@ func recordFrame(_ m: [String: Any]) {
     // The field's name (its label), also for a private field, so the agent knows where {input N} goes.
     if ["type", "form_input"].contains(tool), let f = m["field"] as? String, !f.isEmpty, !recSafeLabel(f, Set(ALL_KINDS)).isEmpty { info["field"] = String(f.prefix(60)) }
     if let p = pt { info["pt"] = [Double(Int(p.x * 1000)) / 1000, Double(Int(p.y * 1000)) / 1000] }
-    if let c = cur, t - c.lastT > REC_IDLE { cur = nil; recQ.async { recFinishLocked() } } // a new task
-    if cur == nil {
+    let agent = m["agent"] as? String ?? ""
+    if let c = curs[agent], t - c.lastT > REC_IDLE { endSession(agent) } // a new task
+    if curs[agent] == nil {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"; f.locale = Locale(identifier: "en_US_POSIX")
         let safeHost = String(host.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "." || $0 == "-" })
-        cur = (f.string(from: Date(timeIntervalSince1970: t)) + "_" + (safeHost.isEmpty ? "page" : safeHost) + ".mp4", t, 0, step, [], [:])
+        // Two agents may start in the same second on the same site: the name must be new.
+        let base = f.string(from: Date(timeIntervalSince1970: t)), tail = "_" + (safeHost.isEmpty ? "page" : safeHost) + ".mp4"
+        var name = base + tail, n = 1
+        while curs.values.contains(where: { $0.file == name }) || FileManager.default.fileExists(atPath: recordingsDir.appendingPathComponent(name).path) { n += 1; name = base + "-\(n)" + tail }
+        curs[agent] = (name, t, 0, step, [], [:])
     }
-    let file = cur!.file, index = cur!.n
-    cur!.n += 1; cur!.lastT = t; cur!.steps = Array((cur!.steps + [[t, Double(index)]]).suffix(300))
-    if let k = m["step"] as? String, !k.isEmpty { if cur!.toks.count > 300 { cur!.toks = [:] }; cur!.toks[k] = index }
-    writeCurrent()
+    let file = curs[agent]!.file, index = curs[agent]!.n
+    curs[agent]!.n += 1; curs[agent]!.lastT = t; curs[agent]!.steps = Array((curs[agent]!.steps + [[t, Double(index)]]).suffix(300))
+    if let k = m["step"] as? String, !k.isEmpty { if curs[agent]!.toks.count > 300 { curs[agent]!.toks = [:] }; curs[agent]!.toks[k] = index }
+    writeCurrent(agent)
     // Where the text Claude typed shows on this frame (fractions of the view): painted over. When the page could not say,
     // the picture is left out and the step stays as a captioned dark frame.
     // Typed text shows on the page: painted over where the personal-data filter flags it, and secret fields ("" text) always.
@@ -511,17 +526,16 @@ private func appendFrame(_ dataURL: String?, _ t: Double, _ file: String, _ inde
     if let du = dataURL, let comma = du.range(of: ";base64,"), let d = Data(base64Encoded: String(du[comma.upperBound...])),
        let src = CGImageSourceCreateWithData(d as CFData, nil) { img = CGImageSourceCreateImageAtIndex(src, 0, nil) }
     if img == nil, dataURL != nil { recDrop("decode", file) }
-    if let s = rec, s.url.lastPathComponent != file { recFinishLocked() }
-    guard var img = img else { rec?.append(nil, index: index, at: t, caption: caption, pt: nil, info: info); return } // no session yet: nothing to keep
+    guard var img = img else { recs[file]?.append(nil, index: index, at: t, caption: caption, pt: nil, info: info); return } // no session yet: nothing to keep
     if !hide.isEmpty, let painted = paintOver(img, hide) { img = painted }
-    if rec == nil {
+    if recs[file] == nil {
         recEnsureDir()
         let scale = min(1.0, Double(REC_MAX_W) / Double(img.width))
         let w = Int(Double(img.width) * scale) & ~1, h = Int(Double(img.height) * scale) & ~1
         guard w > 0, h > 0, let s = RecSession(url: recordingsDir.appendingPathComponent(file), start: t, w: w, h: h, step: step, site: site) else { return }
-        rec = s
+        recs[file] = s
     }
-    rec?.append(img, index: index, at: t, caption: caption, pt: pt, info: info)
+    recs[file]?.append(img, index: index, at: t, caption: caption, pt: pt, info: info)
 }
 
 /// The image with grey boxes over the given rectangles (fractions of the image, from the top left).
@@ -536,10 +550,11 @@ func paintOver(_ img: CGImage, _ rects: [[Double]]) -> CGImage? {
 }
 
 /// Stop from the person: the recording of this task is closed now (on Q).
-func recEndNow() {
-    guard cur != nil else { return }
-    cur = nil; writeCurrent(); recQ.async { recFinishLocked() }
-    try? FileManager.default.removeItem(at: recordingFlagURL)
+/// The task of one agent ended (Stop, or its pause ran out); nil = everyone's. The recording switch of the pill is for the session: it goes with the last one.
+func recEndNow(_ agent: String? = nil) {
+    guard !curs.isEmpty else { return }
+    if let a = agent { endSession(a) } else { for a in Array(curs.keys) { endSession(a) } }
+    if curs.isEmpty { try? FileManager.default.removeItem(at: recordingFlagURL) }
 }
 
 private var lastRecState: Bool? = nil
@@ -547,23 +562,22 @@ private var lastRecState: Bool? = nil
 /// run out with it, and tells the extension when the switch changed (policy.json edited, or the override ran out).
 func recTick() {
     let now = Date().timeIntervalSince1970
-    if let c = cur, !isRecording() || now - c.lastT > REC_IDLE {
-        cur = nil; writeCurrent(); recQ.async { recFinishLocked() }
-        try? FileManager.default.removeItem(at: recordingFlagURL) // the override was for that session
-    } else if cur == nil, sessionRecording() != nil {
-        // An override with no session yet: it runs out after REC_IDLE without Claude doing anything (journal untouched).
-        let fm = FileManager.default
-        func mtime(_ u: URL) -> Double { ((try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0 }
+    for (a, c) in curs where !isRecording() || now - c.lastT > REC_IDLE { endSession(a) }
+    let fm = FileManager.default
+    func mtime(_ u: URL) -> Double { ((try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0 }
+    if curs.isEmpty, sessionRecording() != nil {
+        // An override with no session: it runs out after REC_IDLE without Claude doing anything (journal untouched).
         if now - max(mtime(recordingFlagURL), mtime(journalURL)) > REC_IDLE { try? fm.removeItem(at: recordingFlagURL) }
     }
-    // A session left open by a server that was quit (Claude Desktop restarted): its note is stale.
-    if cur == nil, let m = (try? FileManager.default.attributesOfItem(atPath: recCurrentURL.path))?[.modificationDate] as? Date,
-       now - m.timeIntervalSince1970 > REC_IDLE { try? FileManager.default.removeItem(at: recCurrentURL) }
+    // Sessions left open by a server that was quit (Claude Desktop restarted): their notes are stale.
+    for u in recCurrentURLs() where curs.isEmpty && now - mtime(u) > REC_IDLE { try? fm.removeItem(at: u) }
     let on = isRecording()
     if lastRecState != on { lastRecState = on; broadcastRecState() }
 }
 
-func recStop() { cur = nil; writeCurrent(); recQ.async { recFinishLocked() } }
+func recStop() { for a in Array(curs.keys) { endSession(a) } }
+/// Before this process is replaced (exec into a new server file): closes every open session and waits until the files are finished.
+func recCloseAllAndWait() { recStop(); recQ.sync { } }
 
 /// This session only (the pill): on or off until the session ends. The "recordAll" setting is not touched.
 func setRecording(_ on: Bool) {
@@ -577,19 +591,20 @@ func setRecording(_ on: Bool) {
 
 func broadcastRecState() { let on = isRecording(); for p in exts where !p.closed { p.sendJSON(["recState": on]) } }
 
-/// The open session (any instance): its file and, for a moment t, the second of the first step taken at or after t.
-func recCurrent() -> (String, Double?)? {
-    guard isRecording(), let o = parse((try? Data(contentsOf: recCurrentURL)) ?? Data()), let f = o["file"] as? String else { return nil }
-    return (f, nil)
-}
+/// The open sessions' notes (any instance; one per agent).
+private func recNotes() -> [[String: Any]] { guard isRecording() else { return [] }; return recCurrentURLs().compactMap { parse((try? Data(contentsOf: $0)) ?? Data()) } }
+/// The files being recorded now.
+func recCurrentFiles() -> Set<String> { Set(recNotes().compactMap { $0["file"] as? String }) }
 /// The step of one call, by the token it was sent with (see main.swift).
 func recStepFor(_ tok: String) -> (String, Double)? {
-    guard isRecording(), let o = parse((try? Data(contentsOf: recCurrentURL)) ?? Data()), let f = o["file"] as? String,
-          let st = o["step"] as? Double, let i = (o["toks"] as? [String: Any])?[tok] as? Int else { return nil }
-    return (f, TITLE_SECONDS + Double(i) * st)
+    for o in recNotes() {
+        if let f = o["file"] as? String, let st = o["step"] as? Double, let i = (o["toks"] as? [String: Any])?[tok] as? Int { return (f, TITLE_SECONDS + Double(i) * st) }
+    }
+    return nil
 }
+/// Without a token (older extension) the time decides, in this agent's own session.
 func recStepAt(_ t: Double) -> (String, Double)? {
-    guard isRecording(), let o = parse((try? Data(contentsOf: recCurrentURL)) ?? Data()), let f = o["file"] as? String,
+    guard isRecording(), let o = parse((try? Data(contentsOf: recCurrentURL(agentID))) ?? Data()), let f = o["file"] as? String,
           let st = o["step"] as? Double, let steps = o["steps"] as? [[Double]],
           let hit = steps.first(where: { $0.count == 2 && $0[0] >= t - 0.05 }) else { return nil }
     return (f, TITLE_SECONDS + hit[1] * st)
@@ -621,9 +636,11 @@ func recOpen(_ file: String?) {
 func recPrune() {
     let fm = FileManager.default
     let cutoff = Date().addingTimeInterval(-REC_DAYS * 86400)
-    let cur = recCurrent()?.0
+    let open = recCurrentFiles()
     for u in (try? fm.contentsOfDirectory(at: recordingsDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] where u.pathExtension == "mp4" {
-        guard u.lastPathComponent != cur, let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, d < cutoff else { continue }
-        try? fm.removeItem(at: u)
+        guard !open.contains(u.lastPathComponent), let v = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]), let d = v.contentModificationDate else { continue }
+        // An empty file is a session of a process that was replaced or killed before its first fragment: nothing in it, never will be.
+        if v.fileSize == 0, Date().timeIntervalSince(d) > REC_IDLE { try? fm.removeItem(at: u); continue }
+        if d < cutoff { try? fm.removeItem(at: u) }
     }
 }

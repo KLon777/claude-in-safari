@@ -47,11 +47,11 @@
   ],
   [
    "Control",
-   "a pill on the page with Pause and Stop, a window of its own, toolbar popup with the action log"
+   "a pill on the page with Pause and Stop, a window of its own, several agents side by side (each with its own name and recording), a countdown when Claude takes over and when it hands back, toolbar popup with the action log"
   ],
   [
    "Recording",
-   "one MP4 per task with a caption for each step; another agent can replay it"
+   "one MP4 per task and per agent with a caption for each step; another agent can replay it"
   ],
   [
    "Private",
@@ -60,7 +60,7 @@
  ],
  "steps": [
   "Download <code>Claude-in-Safari.dmg</code> from <a href=\"{REL}\">Releases</a> and open it.",
-  "Run <b>Sign with my certificate</b> (right-click &rarr; Open if macOS blocks it): the wizard copies the app to Applications, guides you through a free Apple Development certificate (Xcode + your Apple ID), signs everything with it (the server for Claude is inside the app). Without a certificate use Safari &rarr; Develop &rarr; Allow Unsigned Extensions (repeat after each Safari restart).",
+  "Run <b>Sign with my certificate</b> (right-click &rarr; Open if macOS blocks it): the wizard copies the app to Applications, guides you through a free Apple Development certificate (Xcode, about 10 GB, and your Apple ID), signs everything with it (the server for Claude is inside the app). Without a certificate use Safari &rarr; Develop &rarr; Allow Unsigned Extensions (repeat after each Safari restart).",
   "Safari &rarr; Settings &rarr; Extensions: enable <b>Claude in Safari</b> and allow all websites.",
   "Restart Claude Desktop once: the server <b>Claude in Safari</b> is already in its config. Later updates need no restart."
  ],

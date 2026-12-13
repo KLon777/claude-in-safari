@@ -593,31 +593,9 @@
   // Esc is the emergency stop). Only real input from the person counts (event.isTrusted): Claude's own clicks and keys are
   // synthetic, and the background forwards the pill's requests flagged "strict", so loosening anything from here always asks for Touch ID.
   // Action journal rows (the same in content.js and popup.js): a label per tool, a safe detail, the outcome.
-  function actLabels(ru) {
-    return ru
-      ? { navigate: "Переход", new_tab: "Новая вкладка", close_tab: "Закрыл вкладку", activate_tab: "Переключил вкладку", tabs: "Список вкладок",
-          click: "Клик", type: "Ввод текста", key: "Клавиша", form_input: "Поле формы", scroll: "Прокрутка", drag: "Перетаскивание",
-          read_page: "Прочитал страницу", snapshot: "Прочитал страницу", get_text: "Прочитал текст", reader: "Прочитал статью", wait: "Ожидание",
-          screenshot: "Скриншот", fullpage_screenshot: "Скриншот страницы", screenshot_element: "Скриншот элемента", ocr: "Распознал текст",
-          eval: "Выполнил код", eval_page: "Выполнил код", cookies: "Cookies", storage: "Хранилище", upload_file: "Загрузил файл",
-          history: "Назад/вперёд", console: "Консоль", network: "Сеть", dialog: "Диалоги", guide: "Инструкция", save_pdf: "Сохранил PDF", resize: "Размер окна",
-          frames: "Фреймы", screen_point: "Координаты", pause: "Вы: пауза", resume: "Вы: возобновить",
-          "rule allow": "Вы: сайт разрешён", "rule ask": "Вы: спрашивать", "rule block": "Вы: сайт запрещён",
-          "touchID on": "Вы: Touch ID вкл", "touchID off": "Вы: Touch ID выкл", "redact on": "Вы: скрытие вкл", "redact off": "Вы: скрытие выкл", "record on": "Вы: запись сессии вкл", "record off": "Вы: запись сессии выкл", "recordAll on": "Вы: запись всех сессий вкл", "recordAll off": "Вы: запись всех сессий выкл",
-          ok: "", denied: "отказано", paused: "на паузе", cancelled: "отменено", error: "ошибка", user: "", chars: " симв." }
-      : { navigate: "Navigate", new_tab: "New tab", close_tab: "Closed tab", activate_tab: "Switched tab", tabs: "Listed tabs",
-          click: "Click", type: "Typed", key: "Key", form_input: "Form field", scroll: "Scroll", drag: "Drag",
-          read_page: "Read page", snapshot: "Read page", get_text: "Read text", reader: "Read article", wait: "Wait",
-          screenshot: "Screenshot", fullpage_screenshot: "Full-page screenshot", screenshot_element: "Element screenshot", ocr: "OCR",
-          eval: "Ran code", eval_page: "Ran code", cookies: "Cookies", storage: "Storage", upload_file: "Uploaded file",
-          history: "Back/forward", console: "Console", network: "Network", dialog: "Dialogs", guide: "Guide", save_pdf: "Saved PDF", resize: "Window size",
-          frames: "Frames", screen_point: "Screen point", pause: "You: pause", resume: "You: resume",
-          "rule allow": "You: site allowed", "rule ask": "You: ask", "rule block": "You: site blocked",
-          "touchID on": "You: Touch ID on", "touchID off": "You: Touch ID off", "redact on": "You: masking on", "redact off": "You: masking off", "record on": "You: session recording on", "record off": "You: session recording off", "recordAll on": "You: record every session on", "recordAll off": "You: record every session off",
-          ok: "", denied: "refused", paused: "paused", cancelled: "cancelled", error: "error", user: "", chars: " chars" };
-  }
-  function journalRow(e, ru, withHost, onOpen) {
-    const L = actLabels(ru);
+  const actLabels = () => cisText("acts");
+  function journalRow(e, withHost, onOpen) {
+    const L = actLabels();
     const row = document.createElement("div"); row.className = "jr " + (e.outcome || "");
     const tm = document.createElement("span"); tm.className = "jt";
     const d = new Date((e.t || 0) * 1000);
@@ -645,10 +623,12 @@
     ".p button{all:unset;cursor:pointer;font:500 12px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:5px 9px;border-radius:999px;background:rgba(0,0,0,.07);color:inherit}" +
     ".p button:hover{background:rgba(0,0,0,.13)}" +
     // pill buttons: tinted glass to match the pill (the popup uses solid fills): orange pause, green resume, blue start
-    ".p button.pb{--c:232,120,0;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:118px;height:26px;padding:0 13px;box-sizing:border-box;font-weight:600;" +
-    "color:rgb(var(--c));background:rgba(var(--c),.14);box-shadow:inset 0 0 0 1px rgba(var(--c),.30);transition:background .15s,transform .1s}" +
+    ".p button.pb{--c:232,120,0;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:118px;height:26px;padding:0 13px;box-sizing:border-box;font-weight:600;" +
+    "color:rgb(var(--t,var(--c)));background:rgba(var(--c),.14);box-shadow:inset 0 0 0 1px rgba(var(--c),.30);transition:background .15s,transform .1s}" +
     ".p button.pb:hover{background:rgba(var(--c),.22)}.p button.pb:active{transform:scale(.97)}.p button.pb.res{--c:36,160,70}.p button.pb.go{--c:10,110,230}.p button.pb.stop{--c:229,53,43;min-width:0}" +
-    "@media(prefers-color-scheme:dark){.p button.pb{--c:255,170,60}.p button.pb.res{--c:80,220,120}.p button.pb.go{--c:100,170,255}}" +
+    // Label colours darker than the tint, for 4.5:1 on the pill in the light theme (the dark theme uses the tint colour itself)
+    ".p button.pb{--t:143,63,0}.p button.pb.stop{--t:168,18,26}.p button.pb.go{--t:10,63,181}.p button.pb.res{--t:20,108,51}" +
+    "@media(prefers-color-scheme:dark){.p button.pb{--c:255,170,60}.p button.pb.res{--c:80,220,120}.p button.pb.go{--c:100,170,255}.p button.pb,.p button.pb.go,.p button.pb.res{--t:var(--c)}.p button.pb.stop{--t:255,105,97}}" +
     ".ic{width:10px;height:10px;flex:none;background:currentColor}.ic.pa{background:linear-gradient(90deg,currentColor 0 34%,transparent 34% 66%,currentColor 66%)}.ic.pl{clip-path:polygon(8% 0,100% 50%,8% 100%)}" +
     // ▾ menu: a macOS menu: rows with a check column, a label and a grey shortcut on the right, accent highlight on hover
     ".m{position:absolute;bottom:calc(100% + 10px);right:0;width:272px;padding:5px;border-radius:12px;display:none;box-sizing:border-box;" +
@@ -668,17 +648,10 @@
     ".m{background:rgba(40,40,42,.78);color:#f5f5f7;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.5),0 12px 36px rgba(0,0,0,.5)}.ms{background:rgba(255,255,255,.12)}.mi.red{color:#ff6961}}" +
     // Adaptive: the window can be narrow (side by side with the Claude app, or resized): the pill and its menu shrink with it, the buttons lose their padding, at the very narrowest the status text gives way.
     "@media(max-width:640px){.p{max-width:calc(100vw - 20px);bottom:16px;gap:8px;padding:9px 12px 9px 11px}.p .tx{width:min(250px,calc(100vw - 300px));min-width:90px}.m{width:min(272px,calc(100vw - 24px))}}" +
-    "@media(max-width:460px){.p .tx{width:min(180px,calc(100vw - 250px));min-width:64px}.p button.pb{min-width:0;padding:0 9px;gap:5px}}" +
+    "@media(max-width:460px){.p .tx{width:min(220px,calc(100vw - 200px));min-width:64px}.p button.pb{min-width:0;padding:0 9px;gap:5px}.p button.pb .bl{display:none}}" +
     "@media(max-width:340px){.p{font-size:12px}.p .tx{display:none}}";
-  const RU = (navigator.language || "").toLowerCase().startsWith("ru");
-  const PT = RU
-    ? { work: "Claude работает в этой вкладке", paused: "Пауза — Claude ждёт вас", end: "Остановить", stopped: "Задача остановлена", expired: "Пауза истекла — задача остановлена", start: (n) => "Claude начнёт через ", sec: " с",
-        now: "Начать", pause: "Пауза", resume: "Возобновить", allow: "Разрешён", ask: "Спрашивать", block: "Запрещён",
-        tid: "Touch ID для подтверждений", red: "Скрытие личных данных", jn: "Журнал действий", back: "Журнал действий", site: "Этот сайт", stop: "Экстренная остановка", space: "Пробел", rec: "Записать эту сессию", recStop: "Остановить запись", recOn: "идёт запись", empty: "Здесь Claude ещё ничего не делал", held: "Отсчёт на паузе", open: (h) => "Уже открыта вкладка " + h, use: "Использовать её", fresh: "Открыть новую", winBack: "Вернуть окна", keysCh: "Enter — использовать открытую · N — открыть новую · Esc — отмена", fillQ: (n) => "Claude хочет ввести пароль или код" + (n ? " в поле «" + n + "»" : ""), fillSelf: "Введу свой", fillClaude: "Пусть введёт Claude (Touch ID)", fillNow: (n) => "Введите свой пароль или код" + (n ? " в поле «" + n + "»" : "") + " (или возьмите надёжный пароль, который предложит Safari) и нажмите «Готово»", fillDone: "Готово", fillEmpty: "Поле пока пустое", keys: "Enter — начать сразу · Пробел — пауза · Esc — экстренная остановка" }
-    : { work: "Claude is working in this tab", paused: "Paused — Claude is waiting for you", end: "Stop", stopped: "Task stopped", expired: "Pause ran out — task stopped", start: (n) => "Claude starts in ", sec: " s",
-        now: "Start now", pause: "Pause", resume: "Resume", allow: "Allowed", ask: "Ask", block: "Blocked",
-        tid: "Touch ID confirmations", red: "Personal data masking", jn: "Action log", back: "Action log", site: "This site", stop: "Emergency stop", space: "Space", rec: "Record this session", recStop: "Stop recording", recOn: "recording", empty: "Claude has done nothing here yet", held: "Countdown on hold", open: (h) => "A tab with " + h + " is already open", use: "Use it", fresh: "Open new", winBack: "Restore windows", keysCh: "Enter — use the open tab · N — open a new one · Esc — cancel", fillQ: (n) => "Claude wants to type a password or code" + (n ? " into “" + n + "”" : ""), fillSelf: "I'll type my own", fillClaude: "Let Claude type it (Touch ID)", fillNow: (n) => "Type your own password or code" + (n ? " into “" + n + "”" : "") + " (or take the strong password Safari suggests), then press Done", fillDone: "Done", fillEmpty: "The field is still empty", keys: "Enter — start now · Space — pause · Esc — emergency stop" };
-  let ui = null, cd = null, ch = null, cdEnded = 0, hover = false, st = null, lastWhat = "", ended = null;
+  const PT = cisText("pill"); // texts: tools/i18n/<lang>/ext.json -> i18n.js
+  let who = "", ui = null, cd = null, ch = null, cdEnded = 0, hover = false, st = null, lastWhat = "", ended = null;
   const pillShown = () => markHost && markHost.style.display !== "none" && markHost.style.visibility !== "hidden";
   const editable = () => {
     const a = document.activeElement;
@@ -690,7 +663,8 @@
   }
   function pbSet(kind, text, cls) {
     ui.pb.innerHTML = ""; const i = icon(kind === "pl" ? "play" : "pause"); i.setAttribute("width", 11); i.setAttribute("height", 11);
-    ui.pb.append(i, text); ui.pb.className = cls;
+    const l = document.createElement("span"); l.className = "bl"; l.textContent = text;
+    ui.pb.append(i, l); ui.pb.title = text; ui.pb.className = cls;
   }
   function drawPill() {
     if (!ui) return;
@@ -699,20 +673,20 @@
     // A question is read in full (it may wrap); the work status keeps its fixed one-line width.
     ui.t.style.whiteSpace = ch ? "normal" : ""; ui.t.style.width = ch ? "auto" : ""; ui.t.style.maxWidth = ch ? "340px" : "";
     if (ch && ch.fill) {
-      if (ch.self) { ui.t.textContent = ch.empty ? PT.fillEmpty : PT.fillNow(ch.fill.name); pbSet("pl", PT.fillDone, "pb go"); ui.nb.style.display = "none"; }
-      else { ui.t.textContent = PT.fillQ(ch.fill.name); pbSet("pl", PT.fillSelf, "pb go"); ui.nb.textContent = PT.fillClaude; }
+      if (ch.self) { ui.t.textContent = ch.empty ? PT.fillEmpty : cisFmt(PT.fillNow, { in: ch.fill.name ? cisFmt(PT.fillIn, { n: ch.fill.name }) : "" }); pbSet("pl", PT.fillDone, "pb go"); ui.nb.style.display = "none"; }
+      else { ui.t.textContent = cisFmt(PT.fillQ, { in: ch.fill.name ? cisFmt(PT.fillIn, { n: ch.fill.name }) : "" }); pbSet("pl", PT.fillSelf, "pb go"); ui.nb.textContent = PT.fillClaude; }
     } else if (ch) {
-      ui.t.textContent = PT.open(ch.host); ui.t.title = PT.keysCh;
+      ui.t.textContent = cisFmt(PT.open, { h: ch.host }); ui.t.title = PT.keysCh;
       pbSet("pl", PT.use, "pb go"); ui.nb.textContent = PT.fresh;
     } else if (cd) {
       if (cd.held) ui.t.textContent = PT.held;
-      else { ui.t.textContent = PT.start(); const b = document.createElement("b"); b.textContent = cd.n; ui.t.append(b, PT.sec); }
-      pbSet("pl", PT.now, "pb go");
+      else { ui.t.textContent = cd.ret ? PT.returnIn : PT.start; const b = document.createElement("b"); b.textContent = cd.n; ui.t.append(b, PT.sec); }
+      pbSet("pl", cd.ret ? PT.returnNow : PT.now, "pb go");
     } else if (ended) {
       ui.t.textContent = PT[ended];
     } else {
-      const lw = lastWhat && actLabels(RU)[lastWhat];
-      ui.t.textContent = st && st.paused ? PT.paused : lw ? "Claude: " + lw : PT.work;
+      const lw = lastWhat && actLabels()[lastWhat];
+      ui.t.textContent = st && st.paused ? (who ? who + ": " : "") + PT.paused : lw ? (who || "Claude") + ": " + lw : who ? cisFmt(PT.workWho, { n: who }) : PT.work;
       if (st && st.paused) pbSet("pl", PT.resume, "pb res"); else pbSet("pa", PT.pause, "pb");
     }
     ui.pb.style.display = (off && !cd) || ended ? "none" : "";
@@ -762,7 +736,7 @@
     jl.innerHTML = "";
     const list = (r && r.journal) || [];
     if (!list.length) { const p = document.createElement("p"); p.textContent = PT.empty; jl.append(p); }
-    for (const x of list) jl.append(journalRow(x, RU, false, (file) => pillSend({ ui: "open", file })));
+    for (const x of list) jl.append(journalRow(x, false, (file) => pillSend({ ui: "open", file })));
   }
   function drawMenu() {
     const m = ui.m; m.innerHTML = "";
@@ -807,6 +781,7 @@
     const c = cd; cd = null; cdEnded = Date.now(); clearInterval(c.timer); c.resolve(r); drawPill(); scheduleHide();
   }
   function emergencyStop() {
+    if (cd && cd.ret) return finishCountdown("cancel"); // the return to Claude: only that is cancelled, nothing is paused
     finishCountdown("cancel");
     pillSend({ ui: "pause" }); // this task, like Space; a pause for everyone is only in the toolbar popup
   }
@@ -846,6 +821,8 @@
   const PILL_IDLE_MS = 60000;
   function agentMark(p) {
     if (!document.documentElement) return true;
+    if (p.cancelReturn) { if (cd && cd.ret) finishCountdown("interrupted"); return true; }
+    if (p.whoOnly) { who = String(p.who || ""); if (markHost && markHost.style.display !== "none") drawPill(); return true; }
     if (p.refresh) { if (markHost && markHost.style.display !== "none") pillSend({}); return true; }
     if (p.end && p.note && markHost && !cd && !ch) { // stopped: say so for 3 s, then away
       ended = p.note; markHost.style.display = "block"; markHost.style.visibility = ""; markHost.__w.classList.add("on"); drawPill();
@@ -862,6 +839,7 @@
     // Screenshots and OCR: invisible for that one capture, without a fade or a layout change, and back right after.
     if (p.on === false) { if (markHost) markHost.style.visibility = "hidden"; return true; }
     if (p.what) lastWhat = String(p.what);
+    if (p.who !== undefined) who = String(p.who);
     ended = null;
     if (!markHost) {
       markHost = document.createElement("div");
@@ -910,7 +888,7 @@
       });
     } else if (p.countdown && !cd) {
       wait = new Promise((resolve) => {
-        cd = { n: p.countdown, resolve };
+        cd = { n: p.countdown, resolve, ret: !!p.returning };
         // A held countdown gives up after 30 s ("hold": the call is refused, nothing done), before the server's 45 s call timeout.
         cd.timer = setInterval(() => {
           if (!cd) return;
